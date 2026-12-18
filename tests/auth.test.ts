@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getAuth } from "../lib/auth";
+import { getAuth, workspaceId, stateless } from "../lib/auth";
 import { POST as gateway } from "../app/api/github/route";
 import { POST as login, GET as callback } from "../app/api/auth/[...all]/route";
 
@@ -98,7 +98,20 @@ test("Better Auth callback, session boundaries and token forwarding", async (t) 
         body: JSON.stringify({ query, user, etag: "page-1" }),
       }),
     );
-  const user = session.user.id;
+  const user = workspaceId(session.user)!;
+  assert.equal(user, stateless ? "github-25" : session.user.id);
+  if (stateless) {
+    assert.equal(
+      (await import("node:fs")).existsSync(join(dir, "auth.sqlite")),
+      false,
+    );
+    assert.ok(!cookie.includes(token));
+    assert.ok(
+      finish.headers
+        .getSetCookie()
+        .some((c) => c.includes("account_data") && /httponly/i.test(c)),
+    );
+  }
   assert.equal((await request("other", { op: "repos" })).status, 401);
   assert.equal(
     (await request(user, { op: "repos" }, "http://other.test")).status,

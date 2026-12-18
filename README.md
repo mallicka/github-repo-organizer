@@ -29,7 +29,7 @@ For a fresh setup, install [OpenEnv](https://github.com/aadilmallick/openenv-cli
 4. Supply the **Client ID** and **Client secret** to the prompts. Use the OAuth client ID beginning with Iv. Keep both values out of chat, command arguments and source control.
 5. Start or restart using OpenEnv above. Choose **Connect GitHub** at the bottom of the sidebar. On mobile, open the sidebar first.
 
-GitHub enforces the intersection of [the app's installation permissions and your account permissions](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app). RepoKit uses GitHub App OAuth with PKCE and expiring tokens. Better Auth reads the email address for account identification. The browser receives a session cookie. The server stores encrypted OAuth tokens and auth records in the local SQLite database. The application gateway only supports repository metadata, README, issue and comment operations.
+GitHub enforces the intersection of [the app's installation permissions and your account permissions](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app). RepoKit uses GitHub App OAuth with PKCE and expiring tokens. Better Auth reads the email address for account identification. The browser receives a session cookie. Local development stores encrypted OAuth tokens and auth records in SQLite. Vercel uses encrypted, HTTP-only cookies as described below. The application gateway only supports repository metadata, README, issue and comment operations.
 
 ## Use the workspace
 
@@ -46,7 +46,15 @@ Each Better Auth user gets a separate IndexedDB database on the current browser 
 
 While the tab is visible and online, sync checks run at most once every five minutes after a successful pass. Repository pages use ETags. Each issue-enabled repository has its own update cursor, overlapping one second to catch timestamp ties. Three workers fetch pages. The first sync, weekly reconciliation and **Force sync** scan full issue history and can take time or reach GitHub rate limits on large accounts. README and comment requests are on demand. A failed network write is not queued for offline delivery.
 
-Signing out keeps browser data for the next visit. On a shared device, export settings and clear this site's browser data when finished. Protect the local OpenEnv key and SQLite files. This setup targets a persistent Node host with a writable filesystem. For a hosted instance, configure the actual HTTPS origin in Better Auth and GitHub and use durable auth storage.
+Signing out keeps browser data for the next visit. On a shared device, export settings and clear this site's browser data when finished. Protect the local OpenEnv key and SQLite files. Local SQLite mode needs a persistent Node host with a writable filesystem.
+
+## Vercel production
+
+[RepoKit](https://repokit-six.vercel.app) uses the Vercel project `abdul-mallicks-projects/repokit`. Add `https://repokit-six.vercel.app/api/auth/callback/github` to the GitHub App's callback URLs alongside the localhost URL. Always sign in from the production domain. The browser stores IndexedDB data separately for each origin. Export your local folder settings and import them in production to carry them over.
+
+On Vercel, Better Auth uses encrypted session and account cookies with a seven-day lifetime. The server uses the GitHub account ID to find the same local workspace after a fresh sign-in. There is no shared SQLite file on Vercel. GitHub credentials and a separate production signing key are stored as production-only Vercel Secrets. The canonical URL is configured as `BETTER_AUTH_URL`. The corresponding local production vault is `.env.production` in OpenEnv.
+
+Run `VERCEL=1 node --import tsx --test tests/auth.test.ts` to exercise the serverless OAuth callback and API gateway with a simulated provider. Before a future CLI release, verify the project with `vercel project inspect --non-interactive`, then deploy with `vercel deploy --prod`. Avoid downloading plaintext environment variables into the encrypted checkout.
 
 ## Verification
 

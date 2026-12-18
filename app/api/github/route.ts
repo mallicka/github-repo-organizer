@@ -1,4 +1,4 @@
-import { configured, getAuth } from "@/lib/auth";
+import { configured, getAuth, stateless, workspaceId } from "@/lib/auth";
 import { endpoint, operations } from "@/lib/github";
 import { z } from "zod";
 
@@ -23,23 +23,40 @@ export async function POST(req: Request) {
   const auth = await getAuth();
   const headers = req.headers;
   const session = await auth.api.getSession({ headers });
-  if (session?.user.id !== user)
+  if (!session || workspaceId(session.user) !== user)
     return failure("Session changed. Reload and sign in again.", 401);
-  const account = (await auth.api.listUserAccounts({ headers })).find(
-    (a) => a.providerId === "github",
-  );
-  if (!account) return failure("GitHub account missing.", 401);
-  const tokens = await auth.api
-    .getAccessToken({ headers, body: { accountId: account.id } })
+  const account = stateless
+    ? null
+    : (await auth.api.listUserAccounts({ headers })).find(
+        (a) => a.providerId === "github",
+      );
+  if (!stateless && !account) return failure("GitHub account missing.", 401);
+  const result = await auth.api
+    .getAccessToken({
+      headers,
+      body: account ? { accountId: account.id } : { useAccountCookie: true },
+      returnHeaders: true,
+    })
     .catch(() => null);
-  if (!tokens?.accessToken)
+  if (!result?.response.accessToken)
     return failure("Reconnect GitHub to continue.", 401);
+  // A provider refresh rotates the encrypted account cookie. Preserve it even on 304s.
+  const response = await forward(query, etag, result.response.accessToken);
+  for (const cookie of result.headers.getSetCookie())
+    response.headers.append("Set-Cookie", cookie);
+  return response;
+}
+async function forward(
+  query: z.infer<typeof operations>,
+  etag: string | undefined,
+  accessToken: string,
+) {
   const write = "data" in query;
   const readme = query.op === "readme";
   const response = await fetch("https://api.github.com" + endpoint(query), {
     method: write ? (query.op === "update" ? "PATCH" : "POST") : "GET",
     headers: {
-      Authorization: "Bearer " + tokens.accessToken,
+      Authorization: "Bearer " + accessToken,
       Accept: readme
         ? "application/vnd.github.raw+json"
         : "application/vnd.github+json",
