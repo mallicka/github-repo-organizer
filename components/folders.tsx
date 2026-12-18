@@ -332,11 +332,16 @@ export function FolderModal({
               value={rule}
               onChange={(e) => setRule(e.target.value)}
             >
-              {["Language", "Owner", "Topic", "Prefix", "Fork status"].map(
-                (x) => (
-                  <option key={x}>{x}</option>
-                ),
-              )}
+              {[
+                "Language",
+                "Organization",
+                "Owner",
+                "Topic",
+                "Prefix",
+                "Fork status",
+              ].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
             </select>
           </label>
           <div className="groups">

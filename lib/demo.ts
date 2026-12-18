@@ -323,7 +323,7 @@ export async function seed(db: Workspace) {
         full_name,
         description,
         homepage: "https://" + domain,
-        owner: { login: full_name.split("/")[0] },
+        owner: { login: full_name.split("/")[0], type: "Organization" },
         language,
         stargazers_count,
         forks_count,
@@ -363,7 +363,16 @@ export async function seed(db: Workspace) {
     db.prefs,
     db.stamps,
     async () => {
-      if (await db.prefs.get("settings")) return;
+      if (await db.prefs.get("settings")) {
+        if (!(await db.stamps.get("demo-owners"))) {
+          await db.repos.toCollection().modify((repo) => {
+            repo.owner.type = "Organization";
+          });
+          await db.stamps.put({ key: "demo-owners" });
+        }
+        return;
+      }
+      await db.stamps.put({ key: "demo-owners" });
       await db.repos.bulkPut(repos);
       await db.issues.bulkPut(issues);
       await db.prefs.put(

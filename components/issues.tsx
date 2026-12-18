@@ -177,8 +177,10 @@ function TicketCard({
       )}
       <div className="ticket-repo">
         <Mark r={r} />
-        <span className="truncate">{r.full_name.split("/")[1]}</span> #
-        {i.number}
+        <span className="truncate" title={r.full_name}>
+          {r.full_name}
+        </span>{" "}
+        #{i.number}
       </div>
       <strong>{i.title}</strong>
       <div className="flex flex-wrap gap-1">

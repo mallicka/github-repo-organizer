@@ -2,6 +2,7 @@ import type { Workspace, Stamp } from "./db";
 import {
   ticket,
   type Repo,
+  type Installation,
   type Reply,
   type RawIssue,
   type Ticket,
@@ -9,6 +10,14 @@ import {
 import { endpoint, type Operation, type Changes } from "./github";
 
 type Result<T> = { data: T; etag?: string; more?: boolean };
+class GitHubError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
 async function call<T>(
   db: Workspace,
   query: Operation,
@@ -22,7 +31,10 @@ async function call<T>(
   if (response.status === 304) return null;
   const result = await response.json().catch(() => null);
   if (!response.ok || !result)
-    throw Error(result?.message || "Unable to reach GitHub.");
+    throw new GitHubError(
+      result?.message || "Unable to reach GitHub.",
+      response.status,
+    );
   return result;
 }
 const minute = 60000;
@@ -60,16 +72,89 @@ async function pages<T extends { id: number }>(
   }
   return { ids, changed, stamps, keys };
 }
-async function syncRepos(db: Workspace, force: boolean) {
-  const { ids, changed, stamps, keys } = await pages<Repo>(
+export const directoryKey = "installation-directory";
+async function syncRepos(
+  db: Workspace,
+  force: boolean,
+  progress: (s: string) => void,
+) {
+  // GitHub App user tokens only see installations shared with the signed-in user.
+  const directory = await db.stamps.get(directoryKey);
+  const listing = await pages<Installation>(
+    db,
+    (page) => ({ op: "installations", page }),
+    force || !directory,
+  );
+  const byId = new Map(
+    directory?.installations?.map((item) => [item.id, item]),
+  );
+  for (const item of listing.changed) byId.set(item.id, item);
+  const installations = [...listing.ids].map((id) => byId.get(id)!);
+  const orgs = installations.filter(
+    (item) => item.organization && !item.suspended,
+  );
+  const personal = await pages<Repo>(
     db,
     (page) => ({ op: "repos", page }),
     force,
   );
-  if (!changed.length && !stamps.length) return db.repos.toArray();
-  const expired = (
-    await db.stamps.where("key").startsWith("/user/repos?").primaryKeys()
-  ).filter((key) => !keys.includes(key));
+  const { ids } = personal;
+  const changes = new Map(personal.changed.map((r) => [r.id, r]));
+  const stamps = [...listing.stamps, ...personal.stamps];
+  const activeKeys = new Set([...listing.keys, ...personal.keys]);
+  if (listing.stamps.length) stamps.push({ key: directoryKey, installations });
+
+  // A collaborator repo can also appear in an organization. Only sync its issues once.
+  const failed: string[] = [];
+  const previousKeys = await db.stamps
+    .where("key")
+    .startsWith("/user/")
+    .primaryKeys();
+  let index = 0;
+  let failure: Error | undefined;
+  async function loadOrganizations() {
+    while (index < orgs.length && !failure) {
+      const org = orgs[index++];
+      progress("Syncing " + org.login);
+      try {
+        const result = await pages<Repo>(
+          db,
+          (page) => ({ op: "installationRepos", installation: org.id, page }),
+          force,
+        );
+        for (const id of result.ids) ids.add(id);
+        for (const r of result.changed)
+          changes.set(r.id, {
+            ...r,
+            owner: { ...r.owner, type: "Organization" },
+          });
+        stamps.push(...result.stamps);
+        result.keys.forEach((key) => activeKeys.add(key));
+      } catch (error) {
+        if (
+          error instanceof GitHubError &&
+          (error.status === 404 ||
+            (error.status === 403 && !/rate limit/i.test(error.message)))
+        ) {
+          failed.push(org.login + " · Check GitHub App access.");
+          continue;
+        }
+        // A transient failure must not be mistaken for revocation. Do not commit a partial snapshot.
+        failure =
+          error instanceof Error
+            ? error
+            : new Error("GitHub repository sync failed.");
+      }
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(3, orgs.length) }, loadOrganizations),
+  );
+  if (failure) throw failure;
+  const expired = previousKeys.filter((key) => !activeKeys.has(key));
+  if (!stamps.length && !expired.length)
+    return { repos: await db.repos.toArray(), failed };
+  const changed = [...changes.values()];
   const previous = await db.repos.toArray();
   const removed = previous.filter((r) => !ids.has(r.id));
   const previousById = new Map(previous.map((r) => [r.id, r]));
@@ -102,13 +187,17 @@ async function syncRepos(db: Workspace, force: boolean) {
         fork,
         archived,
         has_issues,
-        topics,
+        topics: topics ?? [],
         updated_at,
         pushed_at,
         stargazers_count,
         forks_count,
         default_branch,
-        owner: { login: owner.login, avatar_url: owner.avatar_url },
+        owner: {
+          login: owner.login,
+          avatar_url: owner.avatar_url,
+          type: owner.type,
+        },
       }),
     )
     .filter((r) => {
@@ -137,7 +226,7 @@ async function syncRepos(db: Workspace, force: boolean) {
       }
     },
   );
-  return db.repos.toArray();
+  return { repos: await db.repos.toArray(), failed };
 }
 async function syncIssues(db: Workspace, r: Repo, force: boolean) {
   const key = "issues:" + r.id,
@@ -196,13 +285,18 @@ export async function sync(
 ) {
   if (db.account !== "demo") {
     progress("Syncing repositories");
-    const repos = (await syncRepos(db, force))
+    const { repos: cached, failed: errors } = await syncRepos(
+      db,
+      force,
+      progress,
+    );
+    const repos = cached
       .filter((r) => r.has_issues)
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     let index = 0,
       done = 0,
       fatal = false;
-    const errors: string[] = [];
+
     await Promise.all(
       Array.from({ length: 3 }, async () => {
         while (index < repos.length && !fatal) {

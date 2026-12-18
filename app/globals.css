@@ -1457,3 +1457,124 @@ label .field {
     grid-column: 4;
   }
 }
+.org-trigger.btn {
+  min-width: 0;
+  flex-shrink: 1;
+  max-width: 225px;
+  padding-inline: 7px;
+  color: var(--copy);
+}
+.org-trigger svg:last-child {
+  width: 13px;
+}
+.top .crumbs {
+  margin-left: -10px;
+}
+.top .sync {
+  min-width: 0;
+}
+.sync > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.org-form {
+  gap: 14px;
+}
+.org-form .search {
+  flex: none;
+}
+.org-presets {
+  display: flex;
+  background: var(--bg);
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  padding: 3px;
+  gap: 3px;
+}
+.org-presets button {
+  flex: 1;
+  font-size: 12px;
+  padding: 6px 3px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.org-presets button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--active);
+}
+.org-presets button:disabled {
+  opacity: 0.55;
+}
+.org-list {
+  overflow: auto;
+  max-height: min(34dvh, 320px);
+  min-height: 60px;
+}
+.org-list button {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  width: 100%;
+  color: var(--copy);
+  border-radius: 8px;
+  padding: 10px;
+}
+.org-list button > svg {
+  color: var(--muted);
+}
+.org-list button:hover {
+  background: var(--hover);
+}
+.org-list button[aria-checked="true"] {
+  color: var(--accent);
+  background: var(--active);
+}
+.org-list .box {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.org-access,
+.org-form footer {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+@media (max-width: 670px) {
+  .top .sync > span,
+  .top .sync .red svg,
+  .top .divider {
+    display: none;
+  }
+  .top .sync {
+    min-width: 32px;
+  }
+  .top .org-trigger {
+    gap: 5px;
+    padding-inline: 2px;
+  }
+  .top {
+    gap: 5px;
+  }
+  .top .sync .red {
+    font-size: 0;
+    gap: 0;
+  }
+  .top .sync .red svg {
+    display: block;
+  }
+}
+@media (max-width: 380px) {
+  .org-presets button {
+    font-size: 11px;
+  }
+  .org-form footer .btn {
+    padding-inline: 8px;
+  }
+  .org-form footer .muted {
+    font-size: 11px;
+  }
+  .org-trigger svg:first-child {
+    display: none;
+  }
+}

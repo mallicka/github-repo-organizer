@@ -22,6 +22,8 @@ import {
   type CollisionDetection,
 } from "@dnd-kit/core";
 import {
+  Building2,
+  ChevronDown,
   BookMarked,
   Pin,
   Inbox,
@@ -55,6 +57,8 @@ import {
 } from "lucide-react";
 import { Workspace } from "@/lib/db";
 import {
+  type AccountScope,
+  inScope,
   type Repo,
   type Settings,
   type Ticket,
@@ -65,7 +69,8 @@ import {
   stage,
 } from "@/lib/model";
 import { seed } from "@/lib/demo";
-import { sync, change } from "@/lib/sync";
+import { Organizations, scopeLabel } from "./organizations";
+import { sync, change, directoryKey } from "@/lib/sync";
 import { Icon, Button, Menu, Item, Modal, Empty, GitHub, ago } from "./ui";
 import { FolderModal, Tree, Target, type FolderDialog } from "./folders";
 import { Repositories } from "./repos";
@@ -78,7 +83,10 @@ const Editor = dynamic(() => import("./issues").then((m) => m.Editor));
 type User = { id: string; login: string; name: string; image?: string | null };
 type Props = { user: User | null; enabled: boolean };
 type Dialog =
-  FolderDialog | { type: "settings" | "connect" | "shortcuts" | "filters" };
+  | FolderDialog
+  | {
+      type: "settings" | "connect" | "shortcuts" | "filters" | "organizations";
+    };
 const titles: Record<string, string> = {
   all: "All repositories",
   pins: "Pinned",
@@ -142,10 +150,24 @@ export default function Dashboard(props: Props) {
   );
 }
 function App({ db, user, enabled }: Props & { db: Workspace }) {
-  const repos = useLiveQuery(() => db.repos.toArray(), [db], noRepos);
+  const allRepos = useLiveQuery(() => db.repos.toArray(), [db], noRepos);
+  const directory = useLiveQuery(() => db.stamps.get(directoryKey), [db]);
+  const [scope, setScope] = useState<AccountScope>("all");
+  const repos = useMemo(
+    () =>
+      scope === "all" ? allRepos : allRepos.filter((r) => inScope(r, scope)),
+    [allRepos, scope],
+  );
+  const repoIds = useMemo(() => repos.map((r) => r.id), [repos]);
   const openCount = useLiveQuery(
-    () => db.issues.where("state").equals("open").count(),
-    [db],
+    () =>
+      scope === "all"
+        ? db.issues.where("state").equals("open").count()
+        : db.issues
+            .where("[repo+state]")
+            .anyOf(repoIds.map((id) => [id, "open"]))
+            .count(),
+    [db, scope, repoIds],
     0,
   );
   const s =
@@ -184,11 +206,13 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
   const tickets = useLiveQuery(
     () =>
       issues
-        ? db.issues.toArray()
+        ? scope === "all"
+          ? db.issues.toArray()
+          : db.issues.where("repo").anyOf(repoIds).toArray()
         : repoId
           ? db.issues.where("repo").equals(repoId).toArray()
           : noIssues,
-    [db, issues, repoId],
+    [db, issues, repoId, scope, repoIds],
     noIssues,
   );
   const issue = issueId ? tickets.find((i) => i.id === issueId) : undefined;
@@ -222,13 +246,14 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
     [db],
   );
   const runSync = useCallback(
-    async (force = false) => {
+    async (force = false, checkAccess = false) => {
       if (running.current) return;
       running.current = true;
       try {
         const run = async () => {
           if (
             !force &&
+            !checkAccess &&
             Date.now() - ((await db.stamps.get("synced"))?.time || 0) <
               5 * 60000
           )
@@ -330,6 +355,12 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
     setFilters(emptyFilters);
     setSelected([]);
     setMobile(false);
+  }
+  function applyScope(next: AccountScope) {
+    setScope(next);
+    setFilters((prev) => ({ ...prev, owner: "", repo: "" }));
+    setSelected([]);
+    show(null);
   }
   const query = q.trim().toLowerCase();
   const visible = useMemo(() => {
@@ -663,8 +694,18 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
               <PanelLeft />
             </Icon>
             <span className="divider" />
+            <Button
+              variant="ghost"
+              className={"org-trigger " + (scope !== "all" ? "accent" : "")}
+              title="Filter by organization"
+              aria-label={"Filter by organization · " + scopeLabel(scope)}
+              onClick={() => show({ type: "organizations" })}
+            >
+              <Building2 />
+              <span className="truncate">{scopeLabel(scope)}</span>
+              <ChevronDown />
+            </Button>
             <div className="crumbs">
-              Workspace
               <ChevronRight />
               <span>{issues ? "Issues" : "Repositories"}</span>
             </div>
@@ -842,9 +883,9 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
                 }
                 pin={(r) =>
                   save({
-                    favorites: pins.includes(r.id)
-                      ? pins.filter((id) => id !== r.id)
-                      : [...pins, r.id],
+                    favorites: s.favorites.includes(r.id)
+                      ? s.favorites.filter((id) => id !== r.id)
+                      : [...s.favorites, r.id],
                   })
                 }
                 open={(r) => setRepoId(r.id)}
@@ -856,6 +897,13 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
                   <>
                     <p>No matching repositories</p>
                     <Button onClick={() => go(view)}>Clear filters</Button>
+                  </>
+                ) : !repos.length && scope !== "all" ? (
+                  <>
+                    <p>No repositories in this selection</p>
+                    <Button onClick={() => applyScope("all")}>
+                      Show all accounts
+                    </Button>
                   </>
                 ) : !repos.length ? (
                   syncing ||
@@ -875,12 +923,31 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
       <DragOverlay dropAnimation={null}>
         {drag && <div className="drag-label">{drag}</div>}
       </DragOverlay>
-      {dialog?.type === "filters" ? (
+      {dialog?.type === "organizations" ? (
+        <Organizations
+          repos={allRepos}
+          installations={directory?.installations || []}
+          scope={scope}
+          close={close}
+          apply={applyScope}
+          refresh={() => runSync(false, true)}
+          syncing={!!syncing}
+          demo={!user}
+        />
+      ) : dialog?.type === "filters" ? (
         <Modal
           title={issues ? "Filter issues" : "Filter repositories"}
           close={close}
         >
           <div className="form">
+            <Button onClick={() => show({ type: "organizations" })}>
+              <Building2 />
+              Organization
+              <span className="ml-auto muted truncate">
+                {scopeLabel(scope)}
+              </span>
+              <ChevronRight />
+            </Button>
             {issues ? (
               <>
                 {field(
@@ -916,7 +983,15 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
               </>
             )}
             <footer>
-              <Button onClick={() => setFilters(emptyFilters)}>Reset</Button>
+              <Button
+                onClick={() => {
+                  setFilters(emptyFilters);
+                  setScope("all");
+                  setSelected([]);
+                }}
+              >
+                Reset
+              </Button>
               <Button
                 variant="default"
                 onClick={() => {
@@ -932,6 +1007,10 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
       ) : dialog?.type === "settings" ? (
         <Modal title="Workspace settings" close={close}>
           <div className="form">
+            <Button onClick={() => show({ type: "organizations" })}>
+              <Building2 />
+              Organizations
+            </Button>
             <Button onClick={() => auth(!!user)}>
               <GitHub />
               {user ? "Sign out of GitHub" : "Connect GitHub"}

@@ -16,7 +16,40 @@ export interface Repo {
   stargazers_count: number;
   forks_count: number;
   default_branch: string;
-  owner: { login: string; avatar_url?: string };
+  owner: { login: string; avatar_url?: string; type?: string };
+}
+export type Installation = {
+  id: number;
+  login: string;
+  organization: boolean;
+  slug?: string;
+  suspended: boolean;
+};
+export type AccountScope = "all" | "personal" | "organizations" | string[];
+export function inScope(repo: Repo, scope: AccountScope) {
+  if (scope === "all") return true;
+  const org = repo.owner.type === "Organization";
+  if (scope === "personal") return repo.owner.type === "User";
+  if (scope === "organizations") return org;
+  return org && scope.includes(repo.owner.login.toLowerCase());
+}
+export function organizationCounts(
+  repos: Repo[],
+  installations: Installation[],
+) {
+  const counts = new Map<string, { login: string; count: number }>();
+  for (const item of installations) {
+    if (item.organization && !item.suspended)
+      counts.set(item.login.toLowerCase(), { login: item.login, count: 0 });
+  }
+  for (const r of repos) {
+    if (r.owner.type !== "Organization") continue;
+    const key = r.owner.login.toLowerCase();
+    const entry = counts.get(key) ?? { login: r.owner.login, count: 0 };
+    entry.count++;
+    counts.set(key, entry);
+  }
+  return [...counts.values()].sort((a, b) => a.login.localeCompare(b.login));
 }
 export type Ticket = {
   id: number;
@@ -154,17 +187,21 @@ export function organize(repos: Repo[], rule: string) {
   const groups = new Map<string, Repo[]>();
   for (const r of repos) {
     const group =
-      rule === "Language"
-        ? r.language || "Other"
-        : rule === "Owner"
+      rule === "Organization"
+        ? r.owner.type === "Organization"
           ? r.owner.login
-          : rule === "Topic"
-            ? r.topics[0] || "No topics"
-            : rule === "Prefix"
-              ? r.full_name.split("/")[1].split(/[-_.]/)[0] || "Other"
-              : r.fork
-                ? "Forks"
-                : "Originals";
+          : "Personal accounts"
+        : rule === "Language"
+          ? r.language || "Other"
+          : rule === "Owner"
+            ? r.owner.login
+            : rule === "Topic"
+              ? r.topics[0] || "No topics"
+              : rule === "Prefix"
+                ? r.full_name.split("/")[1].split(/[-_.]/)[0] || "Other"
+                : r.fork
+                  ? "Forks"
+                  : "Originals";
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group)!.push(r);
   }

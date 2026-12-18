@@ -1,11 +1,12 @@
 import Dexie, { type Table } from "dexie";
-import type { Repo, Ticket, Settings, Reply } from "./model";
+import type { Repo, Ticket, Settings, Reply, Installation } from "./model";
 
 export type Stamp = {
   key: string;
   etag?: string;
   more?: boolean;
   ids?: number[];
+  installations?: Installation[];
   time?: number;
   since?: string;
   full?: number;
@@ -29,5 +30,11 @@ export class Workspace extends Dexie {
       documents: "key,repo",
     });
     this.version(2).stores({ issues: "id,repo,state" });
+    this.version(3)
+      .stores({ issues: "id,repo,state,[repo+state]" })
+      .upgrade(async (tx) => {
+        // Older repository entries omitted GitHub's owner type. Recheck metadata on next load.
+        await tx.table("stamps").delete("synced");
+      });
   }
 }

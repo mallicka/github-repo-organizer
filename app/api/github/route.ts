@@ -2,6 +2,19 @@ import { configured, getAuth, stateless, workspaceId } from "@/lib/auth";
 import { endpoint, operations } from "@/lib/github";
 import { z } from "zod";
 
+// Keep the installation directory small. GitHub also returns unrelated permissions and URLs.
+const directory = z.object({
+  installations: z.array(
+    z.object({
+      id: z.number().int().positive(),
+      account: z
+        .object({ login: z.string().optional(), type: z.string().optional() })
+        .nullable(),
+      app_slug: z.string().optional(),
+      suspended_at: z.string().nullish(),
+    }),
+  ),
+});
 const envelope = z.object({
   user: z.string(),
   query: operations,
@@ -80,7 +93,30 @@ async function forward(
         : (await response.json().catch(() => null))?.message;
     return failure(message || "GitHub request failed.", response.status);
   }
-  const data = readme ? await response.text() : await response.json();
+  let data = readme ? await response.text() : await response.json();
+  if (query.op === "installations") {
+    const parsed = directory.safeParse(data);
+    if (!parsed.success)
+      return failure("Invalid installation directory from GitHub.", 502);
+    data = parsed.data.installations.flatMap(
+      ({ id, account, app_slug, suspended_at }) =>
+        account?.login
+          ? [
+              {
+                id,
+                login: account.login,
+                organization: account.type === "Organization",
+                slug: app_slug,
+                suspended: !!suspended_at,
+              },
+            ]
+          : [],
+    );
+  } else if (query.op === "installationRepos") {
+    if (!Array.isArray(data.repositories))
+      return failure("Invalid repository list from GitHub.", 502);
+    data = data.repositories;
+  }
   return Response.json(
     {
       data,

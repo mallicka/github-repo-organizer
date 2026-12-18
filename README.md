@@ -29,7 +29,15 @@ For a fresh setup, install [OpenEnv](https://github.com/aadilmallick/openenv-cli
 4. Supply the **Client ID** and **Client secret** to the prompts. Use the OAuth client ID beginning with Iv. Keep both values out of chat, command arguments and source control.
 5. Start or restart using OpenEnv above. Choose **Connect GitHub** at the bottom of the sidebar. On mobile, open the sidebar first.
 
-GitHub enforces the intersection of [the app's installation permissions and your account permissions](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app). RepoKit uses GitHub App OAuth with PKCE and expiring tokens. Better Auth reads the email address for account identification. The browser receives a session cookie. Local development stores encrypted OAuth tokens and auth records in SQLite. Vercel uses encrypted, HTTP-only cookies as described below. The application gateway only supports repository metadata, README, issue and comment operations.
+GitHub enforces the intersection of [the app's installation permissions and your account permissions](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app). RepoKit uses GitHub App OAuth with PKCE and expiring tokens. Better Auth reads the email address for account identification. The browser receives a session cookie. Local development stores encrypted OAuth tokens and auth records in SQLite. Vercel uses encrypted, HTTP-only cookies as described below. The application gateway only supports installation discovery, repository metadata, README, issue and comment operations.
+
+## Work across GitHub organizations
+
+Choose **All accounts** in the top bar to search and select one or more organizations. You can also choose **Personal** for individually owned repositories or **Organizations** for all organization-owned repositories. The selection follows you between folders, pins, repository views, the issue list, the board and the new issue form. **Reset** returns to all accounts. Switching filters works on the local cache. **Smart organize → Organization** groups the selected accounts’ unorganized repositories into folders.
+
+RepoKit discovers [GitHub App installations](https://docs.github.com/en/rest/apps/installations#list-app-installations-accessible-to-the-user-access-token) and checks each active organization for repositories available to both the user and the installation. Personal and collaborator repositories are merged by GitHub repository ID. Each page has a separate cache validator. Removing access removes the corresponding cached repositories, issues and documents on sync.
+
+If an organization is missing, open **All accounts → Add organization** and choose the organization on GitHub. An owner may have to approve the request or add repositories to the installation. If no installation is visible yet, install the app from its GitHub page first. Return to RepoKit and choose **Refresh access**.
 
 ## Use the workspace
 

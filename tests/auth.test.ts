@@ -53,6 +53,28 @@ test("Better Auth callback, session boundaries and token forwarding", async (t) 
           { email: profile.email, primary: true, verified: true },
         ]);
       calls.push(req);
+      if (path === "/user/installations")
+        return Response.json(
+          {
+            total_count: 1,
+            installations: [
+              {
+                id: 31,
+                account: { type: "Organization", login: "alpha" },
+                app_slug: "repokit",
+                suspended_at: null,
+                permissions: { contents: "read" },
+              },
+            ],
+          },
+          {
+            headers: {
+              link: '<https://api.github.com/user/installations?page=2>; rel="next"',
+            },
+          },
+        );
+      if (path === "/user/installations/31/repositories")
+        return Response.json({ total_count: 1, repositories: [{ id: 345 }] });
       return Response.json([], { headers: { etag: "page-2" } });
     },
   );
@@ -143,4 +165,33 @@ test("Better Auth callback, session boundaries and token forwarding", async (t) 
     "https://api.github.com/repos/demo/project/issues/3",
   );
   assert.equal(calls[1].headers.has("if-none-match"), false);
+  const directory = await request(user, { op: "installations" });
+  assert.deepEqual(await directory.json(), {
+    data: [
+      {
+        id: 31,
+        login: "alpha",
+        organization: true,
+        slug: "repokit",
+        suspended: false,
+      },
+    ],
+    more: true,
+  });
+  const repos = await request(user, {
+    op: "installationRepos",
+    installation: 31,
+    page: 2,
+  });
+  assert.deepEqual((await repos.json()).data, [{ id: 345 }]);
+  assert.equal(
+    calls[3].url,
+    "https://api.github.com/user/installations/31/repositories?per_page=100&page=2",
+  );
+  assert.equal(calls[3].method, "GET");
+  assert.equal(
+    (await request(user, { op: "installationRepos", installation: "../other" }))
+      .status,
+    400,
+  );
 });

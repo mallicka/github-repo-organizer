@@ -19,6 +19,12 @@ const number = z.number().int().positive();
 const pagination = { page: number.default(1) };
 export const operations = z.discriminatedUnion("op", [
   z.object({ op: z.literal("repos"), ...pagination }),
+  z.object({ op: z.literal("installations"), ...pagination }),
+  z.object({
+    op: z.literal("installationRepos"),
+    installation: number,
+    ...pagination,
+  }),
   base.extend({
     op: z.literal("issues"),
     ...pagination,
@@ -46,7 +52,14 @@ export function endpoint(input: Operation) {
   const issue = root + "/issues" + ("number" in q ? "/" + q.number : "");
   switch (q.op) {
     case "repos":
-      return "/user/repos?sort=full_name&direction=asc&" + page;
+      return (
+        "/user/repos?affiliation=owner,collaborator&sort=full_name&direction=asc&" +
+        page
+      );
+    case "installations":
+      return "/user/installations?" + page;
+    case "installationRepos":
+      return "/user/installations/" + q.installation + "/repositories?" + page;
     case "readme":
       return root + "/readme";
     case "issues":
