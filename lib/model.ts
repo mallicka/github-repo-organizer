@@ -1,0 +1,172 @@
+import { z } from "zod";
+
+export interface Repo {
+  id: number;
+  full_name: string;
+  description: string | null;
+  homepage: string | null;
+  language: string | null;
+  private: boolean;
+  fork: boolean;
+  archived: boolean;
+  has_issues: boolean;
+  topics: string[];
+  updated_at: string;
+  pushed_at: string | null;
+  stargazers_count: number;
+  forks_count: number;
+  default_branch: string;
+  owner: { login: string; avatar_url?: string };
+}
+export type Ticket = {
+  id: number;
+  repo: number;
+  number: number;
+  title: string;
+  body: string;
+  labels: string[];
+  state: "open" | "closed";
+  updated_at: string;
+  author: string;
+  comments: number;
+};
+export type Reply = {
+  id: number;
+  body: string;
+  user: { login: string };
+  created_at: string;
+};
+export type RawIssue = Omit<Ticket, "repo" | "author" | "labels"> & {
+  labels: { name: string }[];
+  user: { login: string };
+  pull_request?: unknown;
+};
+export function ticket(raw: RawIssue, repo: number): Ticket {
+  const { id, number, title, body, labels, state, updated_at, user, comments } =
+    raw;
+  return {
+    id,
+    repo,
+    number,
+    title,
+    body: body || "",
+    labels: labels.map((l) => l.name),
+    state,
+    updated_at,
+    author: user.login,
+    comments,
+  };
+}
+export const stages = ["Open", "In progress", "In review", "Closed"];
+export const statusLabels = ["", "status:in-progress", "status:review", ""];
+export const regular = (labels: string[]) =>
+  labels.filter((l) => !statusLabels.includes(l.toLowerCase()));
+export function stage(t: Ticket) {
+  return t.state === "closed"
+    ? 3
+    : Math.max(
+        0,
+        statusLabels.findIndex(
+          (s) => s && t.labels.some((l) => l.toLowerCase() === s),
+        ),
+      );
+}
+export function move(t: Ticket, index: number) {
+  return {
+    state: index === 3 ? ("closed" as const) : ("open" as const),
+    labels: [
+      ...regular(t.labels),
+      ...(statusLabels[index] ? [statusLabels[index]] : []),
+    ],
+  };
+}
+export const colors = [
+  "#9b8aff",
+  "#60a5fa",
+  "#48d5aa",
+  "#ffbd65",
+  "#f380af",
+  "#f68b64",
+  "#a3adbf",
+];
+const folder = z.object({
+  id: z.uuid(),
+  parent: z.uuid().nullable(),
+  name: z.string().trim().min(1).max(64),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i),
+});
+export type Folder = z.infer<typeof folder>;
+const settings = z.object({
+  version: z.literal(1),
+  folders: z.array(folder),
+  places: z.record(z.string().regex(/^\d+$/), z.uuid()),
+  favorites: z.array(z.number().int().positive()),
+  light: z.boolean(),
+  list: z.boolean(),
+  board: z.boolean(),
+  collapsed: z.array(z.uuid()),
+});
+export type Settings = z.infer<typeof settings>;
+export const initial: Settings = {
+  version: 1,
+  folders: [],
+  places: {},
+  favorites: [],
+  light: false,
+  list: false,
+  board: true,
+  collapsed: [],
+};
+export function parseSettings(input: unknown) {
+  const s = settings.parse(input);
+  const index = new Map(s.folders.map((f) => [f.id, f]));
+  if (
+    index.size !== s.folders.length ||
+    Object.values(s.places).some((id) => !index.has(id))
+  )
+    throw Error("Invalid folder references");
+  const checked = new Set<string>();
+  for (const f of s.folders) {
+    let id: string | null = f.id;
+    const path = new Set<string>();
+    while (id && !checked.has(id)) {
+      if (path.has(id) || !index.has(id)) throw Error("Invalid folder tree");
+      path.add(id);
+      id = index.get(id)!.parent;
+    }
+    path.forEach((i) => checked.add(i));
+  }
+  return s;
+}
+export function descendants(folders: Folder[], id: string) {
+  const ids = new Set([id]);
+  const children = new Map<string, string[]>();
+  for (const f of folders)
+    if (f.parent) {
+      if (!children.has(f.parent)) children.set(f.parent, []);
+      children.get(f.parent)!.push(f.id);
+    }
+  for (const parent of ids)
+    children.get(parent)?.forEach((child) => ids.add(child));
+  return ids;
+}
+export function organize(repos: Repo[], rule: string) {
+  const groups = new Map<string, Repo[]>();
+  for (const r of repos) {
+    const group =
+      rule === "Language"
+        ? r.language || "Other"
+        : rule === "Owner"
+          ? r.owner.login
+          : rule === "Topic"
+            ? r.topics[0] || "No topics"
+            : rule === "Prefix"
+              ? r.full_name.split("/")[1].split(/[-_.]/)[0] || "Other"
+              : r.fork
+                ? "Forks"
+                : "Originals";
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(r);
+  }
+  return [...groups].sort((a, b) => b[1].length - a[1].length);
+}

@@ -1,0 +1,75 @@
+import { configured, getAuth } from "@/lib/auth";
+import { endpoint, operations } from "@/lib/github";
+import { z } from "zod";
+
+const envelope = z.object({
+  user: z.string(),
+  query: operations,
+  etag: z.string().max(256).optional(),
+});
+const failure = (message: string, status: number) =>
+  Response.json({ message }, { status });
+export async function POST(req: Request) {
+  if (
+    !configured() ||
+    req.headers.get("origin") !==
+      new URL(process.env.BETTER_AUTH_URL!).origin ||
+    !req.headers.get("content-type")?.startsWith("application/json")
+  )
+    return failure("Connect GitHub to continue.", 403);
+  const parsed = envelope.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return failure("Invalid GitHub request.", 400);
+  const { user, query, etag } = parsed.data;
+  const auth = await getAuth();
+  const headers = req.headers;
+  const session = await auth.api.getSession({ headers });
+  if (session?.user.id !== user)
+    return failure("Session changed. Reload and sign in again.", 401);
+  const account = (await auth.api.listUserAccounts({ headers })).find(
+    (a) => a.providerId === "github",
+  );
+  if (!account) return failure("GitHub account missing.", 401);
+  const tokens = await auth.api
+    .getAccessToken({ headers, body: { accountId: account.id } })
+    .catch(() => null);
+  if (!tokens?.accessToken)
+    return failure("Reconnect GitHub to continue.", 401);
+  const write = "data" in query;
+  const readme = query.op === "readme";
+  const response = await fetch("https://api.github.com" + endpoint(query), {
+    method: write ? (query.op === "update" ? "PATCH" : "POST") : "GET",
+    headers: {
+      Authorization: "Bearer " + tokens.accessToken,
+      Accept: readme
+        ? "application/vnd.github.raw+json"
+        : "application/vnd.github+json",
+      "User-Agent": "RepoKit",
+      "Content-Type": "application/json",
+      ...(!write && etag ? { "If-None-Match": etag } : {}),
+    },
+    body: write ? JSON.stringify(query.data) : undefined,
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(25000),
+  }).catch(() => null);
+  if (!response)
+    return failure("GitHub is unreachable. Try syncing again.", 502);
+  if (response.status === 304) return new Response(null, { status: 304 });
+  if (!response.ok) {
+    if (readme && response.status === 404) return Response.json({ data: null });
+    const message =
+      response.headers.get("x-ratelimit-remaining") === "0"
+        ? "Rate limit reached. Try again later."
+        : (await response.json().catch(() => null))?.message;
+    return failure(message || "GitHub request failed.", response.status);
+  }
+  const data = readme ? await response.text() : await response.json();
+  return Response.json(
+    {
+      data,
+      etag: response.headers.get("etag") || undefined,
+      more: response.headers.get("link")?.includes('rel="next"'),
+    },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
+}

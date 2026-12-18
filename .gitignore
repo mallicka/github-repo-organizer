@@ -1,0 +1,12 @@
+node_modules/
+.next/
+.env*
+openenv.json
+.openenv*
+.gstack/
+*.tsbuildinfo
+*.sqlite*
+.DS_Store
+.openenv.key
+
+.vercel/

@@ -1,0 +1,60 @@
+# RepoKit
+
+A local-first GitHub repository and issue dashboard built with Next.js 16, TypeScript, Better Auth, Dexie, Tailwind CSS, Radix UI, and dnd-kit.
+
+## Run locally
+
+Use Node.js 24 or newer with npm. The server uses Node's built-in SQLite driver.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [localhost:3000](http://localhost:3000). The signed-out demo uses illustrative data and saves edits in a separate browser database. Its issues and README samples are synthetic. No GitHub writes occur in the demo.
+
+### Connect GitHub
+
+If this checkout already has OpenEnv credentials, start it with the following command.
+
+```sh
+openenv exec .env.local -- npm run dev
+```
+
+For a fresh setup, install [OpenEnv](https://github.com/aadilmallick/openenv-cli) and run `npm run setup:github` in a private terminal. The script initializes the local encrypted vault if necessary, generates the Better Auth secret, and accepts both GitHub credentials through hidden prompts.
+
+1. [Register a GitHub App](https://github.com/settings/apps/new) with homepage `http://localhost:3000` and callback `http://localhost:3000/api/auth/callback/github`. Disable webhooks and leave **Request user authorization during installation** off. Start login from RepoKit so Better Auth can validate OAuth state.
+2. Set **Contents** to read-only, **Issues** to read and write, and **Email addresses** to read-only for the account. Metadata read access is included by GitHub. Leave other permissions off.
+3. Install the app on your account and on any organizations you want included. Choose all repositories or a specific selection. Organization approval may be required.
+4. Supply the **Client ID** and **Client secret** to the prompts. Use the OAuth client ID beginning with Iv. Keep both values out of chat, command arguments and source control.
+5. Start or restart using OpenEnv above. Choose **Connect GitHub** at the bottom of the sidebar. On mobile, open the sidebar first.
+
+GitHub enforces the intersection of [the app's installation permissions and your account permissions](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app). RepoKit uses GitHub App OAuth with PKCE and expiring tokens. Better Auth reads the email address for account identification. The browser receives a session cookie. The server stores encrypted OAuth tokens and auth records in the local SQLite database. The application gateway only supports repository metadata, README, issue and comment operations.
+
+## Use the workspace
+
+- Drag one or more repositories to a folder. Use Cmd/Ctrl-click or **… → Select** for multi-select. The **Move** menu works on touch screens. Folder counts include descendants. Removing a folder returns its contents to Unorganized.
+- Use **Smart organize** to preview groups based on local metadata. Only unorganized repositories move. Pins and folders stay private to this workspace.
+- Open **Issues** to search all accessible repositories, filter by folder, label, state or repository, and switch between the list and board. Pull requests are excluded.
+- Drag between columns or click the status icon. In progress uses `status:in-progress` and In review uses `status:review`. Open and Closed clear those workflow labels. Unrelated labels are retained. GitHub may restrict label changes by repository role. A rejected edit rolls back to the prior cached state.
+- Press **C** to create an issue, **Cmd/Ctrl-K** or **/** to search, and **?** to see shortcuts.
+- **Settings → Export settings** downloads versioned JSON containing the folder hierarchy, repository IDs, pins and display preferences. Import validates the structure and asks before replacing the current organization. Use a backup when moving browsers. A settings backup excludes auth and cached content.
+
+## Storage and sync
+
+Each Better Auth user gets a separate IndexedDB database on the current browser origin. The repository grid renders visible rows and reads an indexed issue count. Repository details and the global board load issue bodies as needed. Markdown uses GFM and sanitization. Relative links and images resolve against the repository's default branch. External images can make network requests.
+
+While the tab is visible and online, sync checks run at most once every five minutes after a successful pass. Repository pages use ETags. Each issue-enabled repository has its own update cursor, overlapping one second to catch timestamp ties. Three workers fetch pages. The first sync, weekly reconciliation and **Force sync** scan full issue history and can take time or reach GitHub rate limits on large accounts. README and comment requests are on demand. A failed network write is not queued for offline delivery.
+
+Signing out keeps browser data for the next visit. On a shared device, export settings and clear this site's browser data when finished. Protect the local OpenEnv key and SQLite files. This setup targets a persistent Node host with a writable filesystem. For a hosted instance, configure the actual HTTPS origin in Better Auth and GitHub and use durable auth storage.
+
+## Verification
+
+```sh
+npm test
+npm run typecheck
+npm run build
+openenv exec .env.local -- npm start
+```
+
+The tests use a temporary auth database, simulated GitHub responses and an in-memory IndexedDB implementation. They require no live credentials. The demo and GitHub marks come from [Simple Icons](https://simpleicons.org/). Trademarks belong to their respective owners.

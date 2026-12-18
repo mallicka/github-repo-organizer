@@ -1,0 +1,133 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { getAuth } from "../lib/auth";
+import { POST as gateway } from "../app/api/github/route";
+import { POST as login, GET as callback } from "../app/api/auth/[...all]/route";
+
+// This file runs in its own node:test process with a temporary SQLite store.
+// Every request to the OAuth provider or GitHub API is intercepted in memory.
+test("Better Auth callback, session boundaries and token forwarding", async (t) => {
+  const original = process.cwd();
+  const dir = mkdtempSync(join(tmpdir(), "repokit-auth-"));
+  process.chdir(dir);
+  t.after(() => {
+    process.chdir(original);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const origin = "http://localhost:3000";
+  Object.assign(process.env, {
+    GITHUB_CLIENT_ID: "Iv-test",
+    GITHUB_CLIENT_SECRET: crypto.randomUUID(),
+    BETTER_AUTH_URL: origin,
+    BETTER_AUTH_SECRET: crypto.randomUUID(),
+  });
+  const token = crypto.randomUUID();
+  const profile = {
+    id: 25,
+    login: "demo-user",
+    name: "Demo User",
+    email: "demo@example.org",
+    avatar_url: "https://example.org/avatar",
+  };
+  const calls: Request[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: RequestInfo, init?: RequestInit) => {
+      const req = new Request(input, init);
+      const path = new URL(req.url).pathname;
+      if (path === "/login/oauth/access_token")
+        return Response.json({
+          token_type: "bearer",
+          access_token: token,
+          expires_in: 28800,
+          refresh_token: crypto.randomUUID(),
+          scope: "",
+        });
+      if (path === "/user") return Response.json(profile);
+      if (path === "/user/emails")
+        return Response.json([
+          { email: profile.email, primary: true, verified: true },
+        ]);
+      calls.push(req);
+      return Response.json([], { headers: { etag: "page-2" } });
+    },
+  );
+  const headers = { origin, "content-type": "application/json" };
+  function cookies(response: Response) {
+    return response.headers
+      .getSetCookie()
+      .map((v) => v.split(";")[0])
+      .join("; ");
+  }
+  const start = await login(
+    new Request(origin + "/api/auth/sign-in/social", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        provider: "github",
+        callbackURL: "/",
+        disableRedirect: true,
+      }),
+    }),
+  );
+  assert.equal(start.status, 200);
+  const url = new URL((await start.json()).url);
+  assert.equal(url.searchParams.get("scope"), "offline_access");
+  assert.ok(url.searchParams.has("code_challenge"));
+  const cb = new URL(url.searchParams.get("redirect_uri")!);
+  cb.searchParams.set("code", "mock-code");
+  cb.searchParams.set("state", url.searchParams.get("state")!);
+  const finish = await callback(
+    new Request(cb, { headers: { cookie: cookies(start) } }),
+  );
+  const cookie = cookies(finish);
+  const session = await (
+    await getAuth()
+  ).api.getSession({ headers: new Headers({ cookie }) });
+  assert.ok(session);
+  assert.equal(session.user.login, profile.login);
+  const request = (user: string, query: object, from = origin) =>
+    gateway(
+      new Request(origin + "/api/github", {
+        method: "POST",
+        headers: { ...headers, origin: from, cookie },
+        body: JSON.stringify({ query, user, etag: "page-1" }),
+      }),
+    );
+  const user = session.user.id;
+  assert.equal((await request("other", { op: "repos" })).status, 401);
+  assert.equal(
+    (await request(user, { op: "repos" }, "http://other.test")).status,
+    403,
+  );
+  assert.equal(
+    (
+      await login(
+        new Request(origin + "/api/auth/get-access-token", { method: "POST" }),
+      )
+    ).status,
+    404,
+  );
+  const list = await request(user, { op: "repos" });
+  assert.equal(list.status, 200);
+  assert.equal((await list.json()).etag, "page-2");
+  assert.equal(calls[0].headers.get("if-none-match"), "page-1");
+  assert.ok(calls[0].headers.get("authorization") === "Bearer " + token);
+  const patch = await request(user, {
+    op: "update",
+    repo: "demo/project",
+    number: 3,
+    data: { state: "closed" },
+  });
+  assert.equal(patch.status, 200);
+  assert.equal(calls[1].method, "PATCH");
+  assert.equal(
+    calls[1].url,
+    "https://api.github.com/repos/demo/project/issues/3",
+  );
+  assert.equal(calls[1].headers.has("if-none-match"), false);
+});

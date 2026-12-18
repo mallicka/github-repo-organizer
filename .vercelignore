@@ -1,0 +1,15 @@
+.git
+.gstack
+.next
+node_modules
+.env*
+.openenv*
+openenv.json
+*.sqlite*
+*.tsbuildinfo
+*.log
+.DS_Store
+scripts
+tests
+AGENTS.md
+README.md

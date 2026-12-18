@@ -1,0 +1,33 @@
+import Dexie, { type Table } from "dexie";
+import type { Repo, Ticket, Settings, Reply } from "./model";
+
+export type Stamp = {
+  key: string;
+  etag?: string;
+  more?: boolean;
+  ids?: number[];
+  time?: number;
+  since?: string;
+  full?: number;
+};
+export class Workspace extends Dexie {
+  repos!: Table<Repo, number>;
+  issues!: Table<Ticket, number>;
+  prefs!: Table<Settings, string>;
+  stamps!: Table<Stamp, string>;
+  documents!: Table<
+    { key: string; repo: number; text?: string | null; comments?: Reply[] },
+    string
+  >;
+  constructor(public account: string) {
+    super("repokit-" + account);
+    this.version(1).stores({
+      repos: "id",
+      issues: "id,repo",
+      prefs: "",
+      stamps: "key",
+      documents: "key,repo",
+    });
+    this.version(2).stores({ issues: "id,repo,state" });
+  }
+}
