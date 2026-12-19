@@ -39,6 +39,14 @@ RepoKit discovers [GitHub App installations](https://docs.github.com/en/rest/app
 
 If an organization is missing, open **All accounts → Add organization** and choose the organization on GitHub. An owner may have to approve the request or add repositories to the installation. If no installation is visible yet, install the app from its GitHub page first. Return to RepoKit and choose **Refresh access**.
 
+## Save public GitHub profiles
+
+Under **Saved profiles**, choose **Add profile** or the search icon. Enter a GitHub username, choose the person, and pick a grouping before saving. The username becomes a top-level folder. Group by language, topic, name prefix, or fork status, or start without subfolders. Use **Smart organize** again to file new repositories or regroup the collection.
+
+RepoKit uses GitHub’s public [user search](https://docs.github.com/en/rest/search/search#search-users) and [repository listing](https://docs.github.com/en/rest/repos/repos#list-repositories-for-a-user) directly from your browser without credentials. No extra app permissions are needed. These profiles are read-only, include public forks, and stay separate from your workspace and issue board. Public API rate limits apply.
+
+Opening a saved profile shows its local copy and refreshes it if at least an hour has passed. The refresh button checks immediately. RepoKit reuses unchanged pages and keeps your manual folder assignments. Exported settings include profile links, pins and folders. Repository data downloads again when you open an imported profile on another device. The demo and signed-in workspace have separate saved profiles.
+
 ## Use the workspace
 
 - Drag one or more repositories to a folder. Use Cmd/Ctrl-click or **… → Select** for multi-select. The **Move** menu works on touch screens. Folder counts include descendants. Removing a folder returns its contents to Unorganized.
@@ -50,7 +58,7 @@ If an organization is missing, open **All accounts → Add organization** and ch
 
 ## Storage and sync
 
-Each Better Auth user gets a separate IndexedDB database on the current browser origin. The repository grid renders visible rows and reads an indexed issue count. Repository details and the global board load issue bodies as needed. Markdown uses GFM and sanitization. Relative links and images resolve against the repository's default branch. External images can make network requests.
+Each Better Auth user gets a separate IndexedDB database on the current browser origin. The repository grid and list render all matches below 80 repositories. At 80 or more they render the visible rows plus three extra rows on either side. RepoKit remembers your place in up to 50 recent views while the dashboard is open, including folders, saved profiles, searches and filters. Switching between grid and list keeps the same repository in view. The dashboard reads an indexed issue count. Repository details and the global board load issue bodies as needed. Markdown uses GFM and sanitization. Relative links and images resolve against the repository's default branch. External images can make network requests.
 
 While the tab is visible and online, sync checks run at most once every five minutes after a successful pass. Repository pages use ETags. Each issue-enabled repository has its own update cursor, overlapping one second to catch timestamp ties. Three workers fetch pages. The first sync, weekly reconciliation and **Force sync** scan full issue history and can take time or reach GitHub rate limits on large accounts. README and comment requests are on demand. A failed network write is not queued for offline delivery.
 

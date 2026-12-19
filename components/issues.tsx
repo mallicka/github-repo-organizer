@@ -52,6 +52,7 @@ import {
   stageIcons,
   safeUrl,
 } from "./ui";
+import { publicReadme } from "@/lib/profiles";
 import { Stats } from "./repos";
 
 function Prose({ r, children }: { r: Repo; children: string }) {
@@ -321,6 +322,29 @@ export function IssueView({
     </div>
   );
 }
+function PublicReadme({ r }: { r: Repo }) {
+  const [text, setText] = useState<string | null>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const ctrl = new AbortController();
+    publicReadme(r, ctrl.signal)
+      .then((t) => {
+        if (!ctrl.signal.aborted) setText(t);
+      })
+      .catch((e) => {
+        if (!ctrl.signal.aborted) setError(e.message);
+      });
+    return () => ctrl.abort();
+  }, [r]);
+  if (error) return <p className="red">{error}</p>;
+  return text ? (
+    <Prose r={r}>{text}</Prose>
+  ) : (
+    <Empty>
+      {text === undefined ? "Loading README…" : "No public README found"}
+    </Empty>
+  );
+}
 function Readme({ r, db }: { r: Repo; db: Workspace }) {
   const doc = useLiveQuery(
     () => db.documents.get("/repos/" + r.full_name + "/readme"),
@@ -357,7 +381,13 @@ export function Details({
   issues,
   open,
   add,
-}: { issues: Ticket[]; open: OpenIssue; add: () => void } & DetailProps) {
+  publicOnly = false,
+}: {
+  publicOnly?: boolean;
+  issues: Ticket[];
+  open: OpenIssue;
+  add: () => void;
+} & DetailProps) {
   const [tab, setTab] = useState("README");
   const [closed, setClosed] = useState(false);
   const link = safeUrl(r.homepage);
@@ -393,20 +423,40 @@ export function Details({
           </Button>
         </div>
         <div className="tabs">
-          {["README", "Issues"].map((s) => (
-            <button
-              key={s}
-              className={tab === s ? "active" : ""}
-              onClick={() => setTab(s)}
-            >
-              {s}
-              {s === "Issues" && (
-                <small>{issues.filter((i) => i.state === "open").length}</small>
+          {publicOnly ? (
+            <>
+              <span className="py-3">README</span>
+              {r.has_issues && (
+                <a
+                  className="text-link ml-auto"
+                  target="_blank"
+                  rel="noreferrer"
+                  href={"https://github.com/" + r.full_name + "/issues"}
+                >
+                  Issues on GitHub <ArrowUpRight />
+                </a>
               )}
-            </button>
-          ))}
+            </>
+          ) : (
+            ["README", "Issues"].map((s) => (
+              <button
+                key={s}
+                className={tab === s ? "active" : ""}
+                onClick={() => setTab(s)}
+              >
+                {s}
+                {s === "Issues" && (
+                  <small>
+                    {issues.filter((i) => i.state === "open").length}
+                  </small>
+                )}
+              </button>
+            ))
+          )}
         </div>
-        {tab === "README" ? (
+        {publicOnly ? (
+          <PublicReadme key={r.full_name} r={r} />
+        ) : tab === "README" ? (
           <Readme db={db} r={r} />
         ) : (
           <>

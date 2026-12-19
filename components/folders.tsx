@@ -17,6 +17,7 @@ import {
   type Repo,
   colors,
   organize,
+  groupedLayout,
   descendants,
 } from "@/lib/model";
 import { Button, Menu, Icon, Item, Modal, Empty } from "./ui";
@@ -153,7 +154,11 @@ export function FolderModal({
   close,
   move,
   removed,
+  profile,
+  profileRepos,
 }: {
+  profileRepos?: Repo[];
+  profile?: string;
   dialog: FolderDialog;
   s: Settings;
   save: Save;
@@ -162,6 +167,7 @@ export function FolderModal({
   move: (ids: number[], folder: string) => void;
   removed: (ids: Set<string>) => void;
 }) {
+  const [regroup, setRegroup] = useState(!!profileRepos && !unfiled.length);
   const edit = dialog.type === "folder" ? dialog.edit : undefined;
   const [name, setName] = useState(edit?.name || ""),
     [color, setColor] = useState(
@@ -226,7 +232,7 @@ export function FolderModal({
               className="field"
               onChange={(e) => setParent(e.target.value)}
             >
-              <option value="">Top level</option>
+              <option value="">{profile || "Top level"}</option>
               {s.folders
                 .filter((f) => !below.has(f.id))
                 .map((f) => (
@@ -320,30 +326,48 @@ export function FolderModal({
         </div>
       </Modal>
     );
-  const groups = organize(unfiled, rule);
+
+  const candidates = profileRepos && regroup ? profileRepos : unfiled;
+  const groups = organize(candidates, rule);
   return (
     <Modal title="Smart organize" close={close}>
-      {unfiled.length ? (
+      {profileRepos?.length || unfiled.length ? (
         <div className="form">
           <label>
-            Group {unfiled.length} unorganized repositories by
+            Group {candidates.length} {regroup ? "" : "unorganized"}{" "}
+            repositories {profile ? "inside " + profile : ""} by
             <select
               className="field"
               value={rule}
               onChange={(e) => setRule(e.target.value)}
             >
-              {[
-                "Language",
-                "Organization",
-                "Owner",
-                "Topic",
-                "Prefix",
-                "Fork status",
-              ].map((x) => (
+              {(profile
+                ? ["Language", "Topic", "Prefix", "Fork status"]
+                : [
+                    "Language",
+                    "Organization",
+                    "Owner",
+                    "Topic",
+                    "Prefix",
+                    "Fork status",
+                  ]
+              ).map((x) => (
                 <option key={x}>{x}</option>
               ))}
             </select>
           </label>
+          {profileRepos && (
+            <label className="muted">
+              <input
+                type="checkbox"
+                checked={regroup}
+                disabled={!unfiled.length}
+                onChange={(e) => setRegroup(e.target.checked)}
+              />{" "}
+              Regroup all repositories in this profile. Existing folders will be
+              kept.
+            </label>
+          )}
           <div className="groups">
             {groups.map(([name, list]) => (
               <div key={name}>
@@ -363,23 +387,7 @@ export function FolderModal({
             <Button
               variant="default"
               onClick={() => {
-                const folders = [...s.folders],
-                  places = { ...s.places };
-                for (const [group, list] of groups) {
-                  const name = group.slice(0, 64);
-                  let f = folders.find((f) => f.name === name && !f.parent);
-                  if (!f) {
-                    f = {
-                      name,
-                      id: crypto.randomUUID(),
-                      parent: null,
-                      color: colors[folders.length % colors.length],
-                    };
-                    folders.push(f);
-                  }
-                  list.forEach((r) => (places[r.id] = f.id));
-                }
-                save({ folders, places });
+                save(groupedLayout(s, groups));
                 close();
               }}
             >

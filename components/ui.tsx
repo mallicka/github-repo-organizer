@@ -6,6 +6,9 @@ import {
   CircleCheck,
   Clock3,
   CircleDashed,
+  BookMarked,
+  GitFork,
+  Archive,
 } from "lucide-react";
 import type { ReactNode, ComponentProps } from "react";
 import { Button } from "./ui/button";
@@ -117,8 +120,25 @@ export function Modal({
 export function GitHub() {
   return <span className="github" aria-hidden />;
 }
+export const langs: Record<string, string> = {
+  TypeScript: "#428ee6",
+  JavaScript: "#f6dc56",
+  Python: "#4382b5",
+  CSS: "#a27be4",
+  Rust: "#df9263",
+  Go: "#30bfd7",
+  PHP: "#8889c3",
+  Ruby: "#ec5757",
+  Swift: "#ef703f",
+  HTML: "#ff754b",
+  "C++": "#f55799",
+  C: "#999",
+  Java: "#d88451",
+  Shell: "#83d685",
+};
 export function Mark({ r }: { r: Repo }) {
   const mark = marks.get(r.full_name);
+  const SymbolIcon = r.archived ? Archive : r.fork ? GitFork : BookMarked;
   return (
     <span className="mark">
       {mark ? (
@@ -141,7 +161,14 @@ export function Mark({ r }: { r: Repo }) {
           loading="lazy"
         />
       ) : (
-        r.owner.login[0]
+        <SymbolIcon
+          aria-label={r.archived ? "Archived" : r.fork ? "Fork" : "Repository"}
+          style={{
+            color: langs[r.language || ""] || "var(--muted)",
+            width: "52%",
+            height: "52%",
+          }}
+        />
       )}
     </span>
   );

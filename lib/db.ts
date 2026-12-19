@@ -11,8 +11,16 @@ export type Stamp = {
   since?: string;
   full?: number;
 };
+export type PublicPage = {
+  profile: number;
+  page: number;
+  etag?: string;
+  more: boolean;
+  repos: Repo[];
+};
 export class Workspace extends Dexie {
   repos!: Table<Repo, number>;
+  publicPages!: Table<PublicPage, [number, number]>;
   issues!: Table<Ticket, number>;
   prefs!: Table<Settings, string>;
   stamps!: Table<Stamp, string>;
@@ -35,6 +43,16 @@ export class Workspace extends Dexie {
       .upgrade(async (tx) => {
         // Older repository entries omitted GitHub's owner type. Recheck metadata on next load.
         await tx.table("stamps").delete("synced");
+      });
+    this.version(4)
+      .stores({ publicPages: "[profile+page],profile" })
+      .upgrade(async (tx) => {
+        await tx
+          .table("prefs")
+          .toCollection()
+          .modify((s) => {
+            s.profiles ??= [];
+          });
       });
   }
 }

@@ -1,6 +1,12 @@
 import { useDraggable } from "@dnd-kit/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useRef, useState, useEffect, type MouseEvent } from "react";
+import {
+  useRef,
+  useState,
+  useLayoutEffect,
+  useCallback,
+  type MouseEvent,
+} from "react";
 import {
   Pin,
   PinOff,
@@ -14,24 +20,9 @@ import {
   Check,
   Clock3,
 } from "lucide-react";
+import type { RepositoryScroll } from "@/lib/repository-scroll";
 import { type Repo } from "@/lib/model";
-import { Mark, Menu, Icon, Item, ago, GitHub } from "./ui";
-const langs: Record<string, string> = {
-  TypeScript: "#428ee6",
-  JavaScript: "#f6dc56",
-  Python: "#4382b5",
-  CSS: "#a27be4",
-  Rust: "#df9263",
-  Go: "#30bfd7",
-  PHP: "#8889c3",
-  Ruby: "#ec5757",
-  Swift: "#ef703f",
-  HTML: "#ff754b",
-  "C++": "#f55799",
-  C: "#999",
-  Java: "#d88451",
-  Shell: "#83d685",
-};
+import { Mark, Menu, Icon, Item, ago, GitHub, langs } from "./ui";
 export function Stats({ r }: { r: Repo }) {
   const fmt = (n: number) =>
     n >= 1000 ? parseFloat((n / 1000).toFixed(1)) + "k" : n;
@@ -178,15 +169,33 @@ function Card({
     </article>
   );
 }
-export function Repositories({ repos, list, ...props }: Props) {
+// Each card includes a draggable, a menu and several controls. Keep small
+// collections in the DOM for native keyboard navigation and browser search.
+const virtualThreshold = 80;
+
+export function Repositories({
+  repos,
+  list,
+  scroll,
+  viewKey,
+  ...props
+}: Props & { scroll: RepositoryScroll; viewKey: string }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const restoredTop = useRef<number | undefined>(undefined);
   const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const ro = new ResizeObserver(([entry]) =>
+  useLayoutEffect(() => {
+    const element = scroller.current!;
+    const style = getComputedStyle(element);
+    setWidth(
+      element.clientWidth -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight),
+    );
+    const observer = new ResizeObserver(([entry]) =>
       setWidth(entry.contentRect.width),
     );
-    ro.observe(scroller.current!);
-    return () => ro.disconnect();
+    observer.observe(element);
+    return () => observer.disconnect();
   }, []);
   const cols = list
     ? 1
@@ -197,47 +206,79 @@ export function Repositories({ repos, list, ...props }: Props) {
         : width >= 605
           ? 2
           : 1;
-  const gap = list ? 9 : 16,
-    height = list ? (width < 800 ? 108 : 80) : 190;
+  const gap = list ? 9 : 16;
+  const height = list ? (width < 800 ? 108 : 80) : 190;
+  const stride = height + gap;
+  const count = Math.ceil(repos.length / cols);
+  const virtual = repos.length >= virtualThreshold && width > 0;
   const rows = useVirtualizer({
-    count: Math.ceil(repos.length / cols),
+    enabled: virtual,
+    count,
     getScrollElement: () => scroller.current,
-    estimateSize: () => height + gap,
+    estimateSize: () => height,
+    gap,
+    // Invalidate cached measurements when the compact row height changes.
+    getItemKey: useCallback((index: number) => height + ":" + index, [height]),
     overscan: 3,
   });
-  useEffect(() => {
-    rows.measure();
-  }, [height, gap, cols, rows]);
-  useEffect(() => {
-    scroller.current?.scrollTo(0, 0);
-  }, [repos, list]);
+
+  useLayoutEffect(() => {
+    if (!width) return;
+    const el = scroller.current!;
+    const target = scroll.offset(viewKey, repos, cols, stride);
+    if (Math.abs(el.scrollTop - target) >= 1) {
+      el.scrollTop = target;
+      restoredTop.current = el.scrollTop;
+    }
+  }, [scroll, viewKey, repos, cols, stride, width]);
+
+  function renderRow(index: number, top: number) {
+    return (
+      <div
+        key={index}
+        className="absolute grid w-full"
+        style={{
+          top,
+          height,
+          gap,
+          gridTemplateColumns: "repeat(" + cols + ", minmax(0,1fr))",
+        }}
+      >
+        {repos.slice(index * cols, (index + 1) * cols).map((r) => (
+          <Card key={r.id} r={r} {...props} />
+        ))}
+      </div>
+    );
+  }
   return (
     <div
       ref={scroller}
+      onScroll={(e) => {
+        // A restored grid row can contain several cards. Keep the exact
+        // repository from list view until the user scrolls again.
+        const top = e.currentTarget.scrollTop;
+        const restored = restoredTop.current;
+        restoredTop.current = undefined;
+        if (top !== restored)
+          scroll.remember(viewKey, repos, cols, stride, top);
+      }}
       className={
         "repo-scroll " +
         (list ? "compact " : "") +
         (width < 800 ? "narrow" : "")
       }
     >
-      <div className="relative" style={{ height: rows.getTotalSize() }}>
-        {rows.getVirtualItems().map((row) => (
-          <div
-            key={row.key}
-            className="absolute grid w-full"
-            style={{
-              top: row.start,
-              height,
-              gap,
-              gridTemplateColumns: "repeat(" + cols + ", minmax(0,1fr))",
-            }}
-          >
-            {repos.slice(row.index * cols, (row.index + 1) * cols).map((r) => (
-              <Card key={r.id} r={r} {...props} />
-            ))}
-          </div>
-        ))}
-      </div>
+      {width > 0 && (
+        <div className="relative" style={{ height: count * stride - gap }}>
+          {virtual
+            ? rows
+                .getVirtualItems()
+                .map((row) => renderRow(row.index, row.start))
+            : Array.from({ length: count }, (_, index) =>
+                renderRow(index, index * stride),
+              )}
+        </div>
+      )}
     </div>
   );
 }

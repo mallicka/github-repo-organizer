@@ -570,6 +570,9 @@ textarea::placeholder {
   margin-bottom: 16px;
   font-size: 13px;
 }
+.repo-scroll {
+  overflow-anchor: none;
+}
 .repo-scroll,
 .issue-list,
 .board {
@@ -1576,5 +1579,88 @@ label .field {
   }
   .org-trigger svg:first-child {
     display: none;
+  }
+}
+.profile-parent,
+.people-list button,
+.person-link {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+}
+.profile-parent {
+  font-weight: 550;
+}
+.profile-parent img,
+.people-list img,
+.profile-branch img,
+.person-link img {
+  flex: none;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: var(--hover);
+}
+.profile-branch img {
+  width: 19px;
+  height: 19px;
+}
+.profile-tree {
+  margin-left: 20px;
+}
+.profile-tree .nav-btn {
+  font-size: 13px;
+}
+.profile-tree > .nav-row .nav-btn {
+  padding-left: 21px;
+  gap: 10px;
+}
+.people-form .search {
+  flex: none;
+}
+.people-list {
+  overflow: auto;
+  max-height: 54dvh;
+}
+.people-list button {
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  color: var(--copy);
+}
+.people-list button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.people-list button svg {
+  color: var(--accent);
+}
+.person-link {
+  font-size: 16px;
+  width: fit-content;
+  max-width: 100%;
+}
+.person-link img {
+  width: 38px;
+  height: 38px;
+}
+.public-badge {
+  white-space: nowrap;
+  color: var(--accent);
+  background: var(--active);
+}
+@media (max-width: 560px) {
+  .public-badge {
+    display: none;
+  }
+  .profile-parent {
+    font-size: 13px;
+    gap: 6px;
+  }
+  .top:has(.profile-parent) .outline-btn {
+    font-size: 12px;
+    padding-inline: 8px;
+    gap: 5px;
   }
 }

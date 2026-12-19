@@ -129,19 +129,34 @@ const folder = z.object({
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
 });
 export type Folder = z.infer<typeof folder>;
-const settings = z.object({
-  version: z.literal(1),
+const layout = z.object({
   folders: z.array(folder),
   places: z.record(z.string().regex(/^\d+$/), z.uuid()),
   favorites: z.array(z.number().int().positive()),
+
+  collapsed: z.array(z.uuid()),
+});
+export type Layout = z.infer<typeof layout>;
+export const githubLogin = z
+  .string()
+  .regex(/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i);
+const savedProfile = layout.extend({
+  id: z.number().int().positive(),
+  login: githubLogin,
+  count: z.number().int().nonnegative(),
+});
+export type SavedProfile = z.infer<typeof savedProfile>;
+const settings = layout.extend({
+  version: z.literal(1),
   light: z.boolean(),
   list: z.boolean(),
   board: z.boolean(),
-  collapsed: z.array(z.uuid()),
+  profiles: z.array(savedProfile).default([]),
 });
 export type Settings = z.infer<typeof settings>;
 export const initial: Settings = {
   version: 1,
+  profiles: [],
   folders: [],
   places: {},
   favorites: [],
@@ -152,6 +167,16 @@ export const initial: Settings = {
 };
 export function parseSettings(input: unknown) {
   const s = settings.parse(input);
+  validateLayout(s);
+  const ids = new Set<number>();
+  for (const profile of s.profiles) {
+    if (ids.has(profile.id)) throw Error("Duplicate profile");
+    ids.add(profile.id);
+    validateLayout(profile);
+  }
+  return s;
+}
+function validateLayout(s: Layout) {
   const index = new Map(s.folders.map((f) => [f.id, f]));
   if (
     index.size !== s.folders.length ||
@@ -169,7 +194,6 @@ export function parseSettings(input: unknown) {
     }
     path.forEach((i) => checked.add(i));
   }
-  return s;
 }
 export function descendants(folders: Folder[], id: string) {
   const ids = new Set([id]);
@@ -206,4 +230,26 @@ export function organize(repos: Repo[], rule: string) {
     groups.get(group)!.push(r);
   }
   return [...groups].sort((a, b) => b[1].length - a[1].length);
+}
+
+// The caller supplies the layout for one workspace or saved profile. No folder
+// in another layout can receive these assignments, even for the same repo ID.
+export function groupedLayout(layout: Layout, groups: [string, Repo[]][]) {
+  const folders = [...layout.folders],
+    places = { ...layout.places };
+  for (const [group, list] of groups) {
+    const name = group.trim().slice(0, 64) || "Other";
+    let folder = folders.find((f) => !f.parent && f.name === name);
+    if (!folder) {
+      folder = {
+        id: crypto.randomUUID(),
+        name,
+        parent: null,
+        color: colors[folders.length % colors.length],
+      };
+      folders.push(folder);
+    }
+    for (const repo of list) places[repo.id] = folder.id;
+  }
+  return { folders, places };
 }

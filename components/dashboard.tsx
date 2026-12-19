@@ -22,6 +22,11 @@ import {
   type CollisionDetection,
 } from "@dnd-kit/core";
 import {
+  ArrowLeft,
+  ArrowUpRight,
+  Ellipsis,
+  Trash2,
+  UserSearch,
   Building2,
   ChevronDown,
   BookMarked,
@@ -68,12 +73,21 @@ import {
   move,
   stage,
 } from "@/lib/model";
+import { ProfileLink, ProfileSearch } from "./profiles";
+import {
+  avatar,
+  profileKey,
+  publicRepos,
+  replaceSettings,
+  syncProfile,
+} from "@/lib/profiles";
 import { seed } from "@/lib/demo";
 import { Organizations, scopeLabel } from "./organizations";
 import { sync, change, directoryKey } from "@/lib/sync";
 import { Icon, Button, Menu, Item, Modal, Empty, GitHub, ago } from "./ui";
 import { FolderModal, Tree, Target, type FolderDialog } from "./folders";
 import { Repositories } from "./repos";
+import { RepositoryScroll } from "@/lib/repository-scroll";
 import dynamic from "next/dynamic";
 const IssueView = dynamic(() => import("./issues").then((m) => m.IssueView));
 const Details = dynamic(() => import("./issues").then((m) => m.Details));
@@ -85,7 +99,14 @@ type Props = { user: User | null; enabled: boolean };
 type Dialog =
   | FolderDialog
   | {
-      type: "settings" | "connect" | "shortcuts" | "filters" | "organizations";
+      type:
+        | "profiles"
+        | "removeProfile"
+        | "settings"
+        | "connect"
+        | "shortcuts"
+        | "filters"
+        | "organizations";
     };
 const titles: Record<string, string> = {
   all: "All repositories",
@@ -150,15 +171,16 @@ export default function Dashboard(props: Props) {
   );
 }
 function App({ db, user, enabled }: Props & { db: Workspace }) {
+  const [repoScroll] = useState(() => new RepositoryScroll());
   const allRepos = useLiveQuery(() => db.repos.toArray(), [db], noRepos);
   const directory = useLiveQuery(() => db.stamps.get(directoryKey), [db]);
   const [scope, setScope] = useState<AccountScope>("all");
-  const repos = useMemo(
+  const scopedRepos = useMemo(
     () =>
       scope === "all" ? allRepos : allRepos.filter((r) => inScope(r, scope)),
     [allRepos, scope],
   );
-  const repoIds = useMemo(() => repos.map((r) => r.id), [repos]);
+  const repoIds = useMemo(() => scopedRepos.map((r) => r.id), [scopedRepos]);
   const openCount = useLiveQuery(
     () =>
       scope === "all"
@@ -170,11 +192,29 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
     [db, scope, repoIds],
     0,
   );
-  const s =
+  const settings =
     useLiveQuery(
       async () => (await db.prefs.get("settings")) || initial,
       [db],
     ) || initial;
+  const [activeId, setActiveId] = useState<number>();
+  const profile = settings.profiles.find((p) => p.id === activeId);
+  const snapshot = useLiveQuery(
+    async () =>
+      activeId
+        ? { id: activeId, repos: await publicRepos(db, activeId) }
+        : null,
+    [db, activeId],
+  );
+  const repos = profile
+    ? snapshot?.id === activeId
+      ? snapshot!.repos
+      : noRepos
+    : scopedRepos;
+  const s = useMemo(
+    () => (profile ? { ...settings, ...profile } : settings),
+    [settings, profile],
+  );
   const synced = useLiveQuery(() => db.stamps.get("synced"), [db]);
   const [syncing, setSyncing] = useState(""),
     [syncError, setSyncError] = useState(""),
@@ -200,7 +240,10 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
   const issues = view === "issues",
     byId = useMemo(() => new Map(repos.map((r) => [r.id, r])), [repos]);
   const folder = s.folders.find((f) => f.id === view);
-  const title = titles[view] || folder?.name || "All repositories";
+  const title =
+    profile && view === "all"
+      ? profile.login
+      : titles[view] || folder?.name || "All repositories";
   const current = repoId ? byId.get(repoId) : undefined;
   // The repository grid only needs the badge count. Keep issue bodies on disk until requested.
   const tickets = useLiveQuery(
@@ -209,10 +252,10 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
         ? scope === "all"
           ? db.issues.toArray()
           : db.issues.where("repo").anyOf(repoIds).toArray()
-        : repoId
+        : repoId && !profile
           ? db.issues.where("repo").equals(repoId).toArray()
           : noIssues,
-    [db, issues, repoId, scope, repoIds],
+    [db, issues, repoId, scope, repoIds, activeId],
     noIssues,
   );
   const issue = issueId ? tickets.find((i) => i.id === issueId) : undefined;
@@ -240,11 +283,47 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
     (patch: Partial<Settings>) => {
       db.transaction("rw", db.prefs, async () => {
         const old = (await db.prefs.get("settings")) || initial;
-        await db.prefs.put({ ...old, ...patch }, "settings");
+        if (
+          activeId &&
+          ("folders" in patch ||
+            "favorites" in patch ||
+            "places" in patch ||
+            "collapsed" in patch)
+        ) {
+          const profiles = old.profiles.map((p) =>
+            p.id === activeId ? { ...p, ...patch } : p,
+          );
+          await db.prefs.put({ ...old, profiles }, "settings");
+        } else await db.prefs.put({ ...old, ...patch }, "settings");
       }).catch((e) => setToast(e.message));
     },
-    [db],
+    [db, activeId],
   );
+  const [refreshing, setRefreshing] = useState(false);
+  const profileLogin = profile?.login;
+  const refreshProfile = useCallback(
+    async (manual = false) => {
+      if (!activeId || !profileLogin) return;
+      const stamp = await db.stamps.get(profileKey(activeId));
+      if (!manual && stamp?.time && Date.now() - stamp.time < 3600000) return;
+      setRefreshing(true);
+      try {
+        const count = await syncProfile(db, {
+          id: activeId,
+          login: profileLogin,
+        });
+        if (manual) setToast(count + " public repositories updated");
+      } catch (e) {
+        setToast((e as Error).message);
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [db, activeId, profileLogin],
+  );
+  useEffect(() => {
+    void refreshProfile();
+  }, [refreshProfile]);
   const runSync = useCallback(
     async (force = false, checkAccess = false) => {
       if (running.current) return;
@@ -343,12 +422,12 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
         e.preventDefault();
         search.current?.focus();
       }
-      if (e.key === "c") setEditor({ stage: 0 });
+      if (e.key === "c" && !activeId) setEditor({ stage: 0 });
       if (e.key === "?") show({ type: "shortcuts" });
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [dialog, editor, issue, current, drag]);
+  }, [dialog, editor, issue, current, drag, activeId]);
   function go(id: string) {
     setView(id);
     setQ("");
@@ -356,7 +435,16 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
     setSelected([]);
     setMobile(false);
   }
+  function switchProfile(id?: number) {
+    setActiveId(id);
+    setRepoId(undefined);
+    setIssueId(undefined);
+    setEditor(undefined);
+    show(null);
+    go("all");
+  }
   function applyScope(next: AccountScope) {
+    if (activeId) switchProfile();
     setScope(next);
     setFilters((prev) => ({ ...prev, owner: "", repo: "" }));
     setSelected([]);
@@ -600,27 +688,82 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
             </Icon>
           </div>
           <nav>
-            <div className="section-title">Workspace</div>
-            {nav("all", <BookMarked />, repos.length)}
-            {nav("pins", <Pin />, pins.length)}
-            {nav("inbox", <Inbox />, unfiled.length)}
-            {nav("issues", <CircleDot />, openCount)}
+            {profile ? (
+              <div className="nav-row">
+                <button className="nav-btn" onClick={() => switchProfile()}>
+                  <ArrowLeft />
+                  My workspace
+                </button>
+              </div>
+            ) : (
+              <>
+                {" "}
+                <div className="section-title">Workspace</div>
+                {nav("all", <BookMarked />, repos.length)}
+                {nav("pins", <Pin />, pins.length)}
+                {nav("inbox", <Inbox />, unfiled.length)}
+                {nav("issues", <CircleDot />, openCount)}
+              </>
+            )}
             <hr />
             <div className="section-title">
-              Folders
+              Saved profiles
               <Icon
-                title="Create folder"
+                title="Find GitHub profiles"
                 size="xs"
-                onClick={() => show({ type: "folder" })}
+                onClick={() => show({ type: "profiles" })}
               >
-                <Plus />
+                <UserSearch />
               </Icon>
             </div>
-            <Tree {...{ s, save, counts, view, go, show }} />
-            {!s.folders.length && (
-              <button className="hint" onClick={() => show({ type: "folder" })}>
-                Create your first folder
-              </button>
+            {!settings.profiles.length && (
+              <div className="nav-row">
+                <button
+                  className="nav-btn"
+                  onClick={() => show({ type: "profiles" })}
+                >
+                  <Plus />
+                  Add profile
+                </button>
+              </div>
+            )}
+            {settings.profiles.map((p) => (
+              <ProfileLink
+                key={p.id}
+                item={p}
+                active={p.id === activeId}
+                root={view === "all"}
+                open={() => switchProfile(p.id)}
+              >
+                {nav("pins", <Pin />, pins.length)}
+                {nav("inbox", <Inbox />, unfiled.length)}
+                <Tree {...{ s, save, counts, view, go, show }} />
+              </ProfileLink>
+            ))}
+            {!profile && (
+              <>
+                {" "}
+                <hr />
+                <div className="section-title">
+                  Folders
+                  <Icon
+                    title="Create folder"
+                    size="xs"
+                    onClick={() => show({ type: "folder" })}
+                  >
+                    <Plus />
+                  </Icon>
+                </div>
+                <Tree {...{ s, save, counts, view, go, show }} />
+                {!s.folders.length && (
+                  <button
+                    className="hint"
+                    onClick={() => show({ type: "folder" })}
+                  >
+                    Create your first folder
+                  </button>
+                )}
+              </>
             )}
           </nav>
           <div className="side-bottom">
@@ -694,51 +837,106 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
               <PanelLeft />
             </Icon>
             <span className="divider" />
-            <Button
-              variant="ghost"
-              className={"org-trigger " + (scope !== "all" ? "accent" : "")}
-              title="Filter by organization"
-              aria-label={"Filter by organization · " + scopeLabel(scope)}
-              onClick={() => show({ type: "organizations" })}
-            >
-              <Building2 />
-              <span className="truncate">{scopeLabel(scope)}</span>
-              <ChevronDown />
-            </Button>
-            <div className="crumbs">
-              <ChevronRight />
-              <span>{issues ? "Issues" : "Repositories"}</span>
-            </div>
-            <div className="sync ml-auto" title={syncError || "Force sync"}>
-              {syncError ? (
-                <button className="red" onClick={() => setToast(syncError)}>
-                  <AlertCircle />
-                  Sync failed
+            {profile ? (
+              <>
+                <button className="profile-parent" onClick={() => go("all")}>
+                  <img
+                    alt=""
+                    src={avatar(profile.id)}
+                    referrerPolicy="no-referrer"
+                  />
+                  <span className="truncate">{profile.login}</span>
                 </button>
-              ) : (
-                <span>
-                  {!syncing && <CloudCheck />}
-                  {syncing ||
-                    (!user
-                      ? "Saved locally"
-                      : synced?.time
-                        ? "Synced " + ago(synced.time)
-                        : "Waiting to sync")}
-                </span>
-              )}
-              <Icon
-                title="Force sync"
-                disabled={!!syncing}
-                onClick={() => runSync(true)}
-              >
-                <RefreshCw className={syncing ? "animate-spin" : ""} />
-              </Icon>
-            </div>
-            <span className="divider" />
-            <Button variant="default" onClick={() => setEditor({ stage: 0 })}>
-              <Plus />
-              New issue
-            </Button>
+                <small className="public-badge">Public only</small>
+                <Icon
+                  className="ml-auto"
+                  title="Refresh public repositories"
+                  disabled={refreshing}
+                  onClick={() => refreshProfile(true)}
+                >
+                  <RefreshCw className={refreshing ? "animate-spin" : ""} />
+                </Icon>
+                <Button asChild>
+                  <a
+                    href={"https://github.com/" + profile.login}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <GitHub />
+                    GitHub
+                    <ArrowUpRight />
+                  </a>
+                </Button>
+                <Menu
+                  trigger={
+                    <Icon title="Profile options">
+                      <Ellipsis />
+                    </Icon>
+                  }
+                >
+                  <Item onClick={() => show({ type: "profiles" })}>
+                    <UserSearch />
+                    Find GitHub profiles
+                  </Item>
+                  <Item danger onClick={() => show({ type: "removeProfile" })}>
+                    <Trash2 />
+                    Remove profile
+                  </Item>
+                </Menu>
+              </>
+            ) : (
+              <>
+                {" "}
+                <Button
+                  variant="ghost"
+                  className={"org-trigger " + (scope !== "all" ? "accent" : "")}
+                  title="Filter by organization"
+                  aria-label={"Filter by organization · " + scopeLabel(scope)}
+                  onClick={() => show({ type: "organizations" })}
+                >
+                  <Building2 />
+                  <span className="truncate">{scopeLabel(scope)}</span>
+                  <ChevronDown />
+                </Button>
+                <div className="crumbs">
+                  <ChevronRight />
+                  <span>{issues ? "Issues" : "Repositories"}</span>
+                </div>
+                <div className="sync ml-auto" title={syncError || "Force sync"}>
+                  {syncError ? (
+                    <button className="red" onClick={() => setToast(syncError)}>
+                      <AlertCircle />
+                      Sync failed
+                    </button>
+                  ) : (
+                    <span>
+                      {!syncing && <CloudCheck />}
+                      {syncing ||
+                        (!user
+                          ? "Saved locally"
+                          : synced?.time
+                            ? "Synced " + ago(synced.time)
+                            : "Waiting to sync")}
+                    </span>
+                  )}
+                  <Icon
+                    title="Force sync"
+                    disabled={!!syncing}
+                    onClick={() => runSync(true)}
+                  >
+                    <RefreshCw className={syncing ? "animate-spin" : ""} />
+                  </Icon>
+                </div>
+                <span className="divider" />
+                <Button
+                  variant="default"
+                  onClick={() => setEditor({ stage: 0 })}
+                >
+                  <Plus />
+                  New issue
+                </Button>
+              </>
+            )}
           </header>
           <div className="workspace">
             <div className="heading">
@@ -754,7 +952,7 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
                     onClick={() => show({ type: "folder", parent: folder?.id })}
                   >
                     <FolderPlus />
-                    {folder ? "New subfolder" : "New folder"}
+                    {folder || profile ? "New subfolder" : "New folder"}
                   </Button>
                 </div>
               )}
@@ -870,6 +1068,14 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
               />
             ) : visible.length ? (
               <Repositories
+                scroll={repoScroll}
+                viewKey={JSON.stringify([
+                  activeId ?? scope,
+                  view,
+                  query,
+                  filters,
+                  sort,
+                ])}
                 repos={visible}
                 list={s.list}
                 selected={selected}
@@ -898,6 +1104,12 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
                     <p>No matching repositories</p>
                     <Button onClick={() => go(view)}>Clear filters</Button>
                   </>
+                ) : profile && !repos.length ? (
+                  refreshing || snapshot?.id !== profile.id ? (
+                    "Loading public repositories…"
+                  ) : (
+                    "No public repositories found."
+                  )
                 ) : !repos.length && scope !== "all" ? (
                   <>
                     <p>No repositories in this selection</p>
@@ -923,7 +1135,47 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
       <DragOverlay dropAnimation={null}>
         {drag && <div className="drag-label">{drag}</div>}
       </DragOverlay>
-      {dialog?.type === "organizations" ? (
+      {dialog?.type === "profiles" ? (
+        <ProfileSearch
+          db={db}
+          profiles={settings.profiles}
+          open={switchProfile}
+          close={close}
+        />
+      ) : dialog?.type === "removeProfile" ? (
+        profile && (
+          <Modal title="Remove saved profile?" close={close}>
+            <div className="form">
+              <p>
+                Remove {profile.login}, its saved public repositories and
+                subfolders from this browser? Your workspace and GitHub stay
+                unchanged.
+              </p>
+              <footer>
+                <Button onClick={close}>Cancel</Button>
+                <Button
+                  variant="destructive"
+                  onClick={async () => {
+                    try {
+                      await replaceSettings(db, {
+                        ...settings,
+                        profiles: settings.profiles.filter(
+                          (p) => p.id !== activeId,
+                        ),
+                      });
+                      switchProfile();
+                    } catch (e) {
+                      setToast((e as Error).message);
+                    }
+                  }}
+                >
+                  Remove profile
+                </Button>
+              </footer>
+            </div>
+          </Modal>
+        )
+      ) : dialog?.type === "organizations" ? (
         <Organizations
           repos={allRepos}
           installations={directory?.installations || []}
@@ -940,14 +1192,16 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
           close={close}
         >
           <div className="form">
-            <Button onClick={() => show({ type: "organizations" })}>
-              <Building2 />
-              Organization
-              <span className="ml-auto muted truncate">
-                {scopeLabel(scope)}
-              </span>
-              <ChevronRight />
-            </Button>
+            {!profile && (
+              <Button onClick={() => show({ type: "organizations" })}>
+                <Building2 />
+                Organization
+                <span className="ml-auto muted truncate">
+                  {scopeLabel(scope)}
+                </span>
+                <ChevronRight />
+              </Button>
+            )}
             {issues ? (
               <>
                 {field(
@@ -973,12 +1227,14 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
                   "Language",
                   unique(repos.map((r) => r.language || "")),
                 )}
-                {field("visibility", "Visibility", ["Public", "Private"])}
-                {field(
-                  "owner",
-                  "Owner",
-                  unique(repos.map((r) => r.owner.login)),
-                )}
+                {!profile &&
+                  field("visibility", "Visibility", ["Public", "Private"])}
+                {!profile &&
+                  field(
+                    "owner",
+                    "Owner",
+                    unique(repos.map((r) => r.owner.login)),
+                  )}
                 {field("kind", "Type", ["Originals", "Forks", "Archived"])}
               </>
             )}
@@ -1024,15 +1280,15 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
               Keyboard shortcuts
             </Button>
             <p className="muted">
-              Folders, pinned repositories, and preferences are saved in this
-              browser. Import replaces those settings. Cached GitHub content
-              stays on this device and is excluded from backups.
+              Folders, saved profiles, pinned repositories, and preferences are
+              saved in this browser. Import replaces those settings. Cached
+              GitHub content stays on this device and is excluded from backups.
             </p>
             <Button
               onClick={() => {
                 const a = document.createElement("a");
                 a.href = URL.createObjectURL(
-                  new Blob([JSON.stringify(s, null, 2)], {
+                  new Blob([JSON.stringify(settings, null, 2)], {
                     type: "application/json",
                   }),
                 );
@@ -1059,12 +1315,11 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
                       const next = parseSettings(JSON.parse(await file.text()));
                       if (
                         confirm(
-                          "Replace folders, pins and preferences with this backup?",
+                          "Replace folders, saved profiles, pins and preferences with this backup?",
                         )
                       ) {
-                        save(next);
-                        go("all");
-                        close();
+                        await replaceSettings(db, next);
+                        switchProfile();
                         setToast("Settings imported");
                       }
                     } catch {
@@ -1124,6 +1379,8 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
             s={s}
             save={save}
             unfiled={unfiled}
+            profile={profile?.login}
+            profileRepos={profile ? repos : undefined}
             close={close}
             move={moveTo}
             removed={(ids) => {
@@ -1136,6 +1393,7 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
         <Details
           db={db}
           r={current}
+          publicOnly={!!profile}
           close={() => setRepoId(undefined)}
           report={setToast}
           issues={allIssues.filter((i) => i.repo === current.id)}
