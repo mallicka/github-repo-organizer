@@ -55,6 +55,54 @@ type Props = {
   move: (r: Repo) => void;
   open: (r: Repo) => void;
 };
+function RepositoryTitle({ r }: { r: Repo }) {
+  return (
+    <div className="repo-title">
+      <Mark r={r} />
+      <div className="min-w-0">
+        <h3>
+          <span className="truncate">{r.full_name.split("/")[1]}</span>
+          {r.private && <LockKeyhole />}
+        </h3>
+        <div className="owner">{r.owner.login}</div>
+      </div>
+    </div>
+  );
+}
+function RepositorySummary({ r }: { r: Repo }) {
+  return (
+    <>
+      <p>{r.description || "No description"}</p>
+      <Stats r={r} />
+      <span className="time" title={new Date(r.updated_at).toLocaleString()}>
+        <Clock3 />
+        {ago(r.updated_at)}
+      </span>
+    </>
+  );
+}
+function SharedCard({ r, open }: { r: Repo; open: (r: Repo) => void }) {
+  return (
+    <article className="repo-card">
+      <button
+        className="hit"
+        aria-label={"Open " + r.full_name}
+        onClick={() => open(r)}
+      />
+      <RepositoryTitle r={r} />
+      <a
+        href={"https://github.com/" + r.full_name}
+        className="card-menu"
+        target="_blank"
+        rel="noreferrer"
+        aria-label={"View " + r.full_name + " on GitHub"}
+      >
+        <ArrowUpRight />
+      </a>
+      <RepositorySummary r={r} />
+    </article>
+  );
+}
 function Card({
   r,
   pins,
@@ -97,16 +145,7 @@ function Card({
           } else listeners?.onKeyDown?.(e);
         }}
       />
-      <div className="repo-title">
-        <Mark r={r} />
-        <div className="min-w-0">
-          <h3>
-            <span className="truncate">{r.full_name.split("/")[1]}</span>
-            {r.private && <LockKeyhole />}
-          </h3>
-          <div className="owner">{r.owner.login}</div>
-        </div>
-      </div>
+      <RepositoryTitle r={r} />
       <div className="card-menu">
         {selected.length > 0 ? (
           <Icon title="Select repository" onClick={() => toggle(r)}>
@@ -160,12 +199,7 @@ function Card({
           </>
         )}
       </div>
-      <p>{r.description || "No description"}</p>
-      <Stats r={r} />
-      <span className="time" title={new Date(r.updated_at).toLocaleString()}>
-        <Clock3 />
-        {ago(r.updated_at)}
-      </span>
+      <RepositorySummary r={r} />
     </article>
   );
 }
@@ -179,7 +213,10 @@ export function Repositories({
   scroll,
   viewKey,
   ...props
-}: Props & { scroll: RepositoryScroll; viewKey: string }) {
+}: (Props | (Pick<Props, "repos" | "list" | "open"> & { readOnly: true })) & {
+  scroll: RepositoryScroll;
+  viewKey: string;
+}) {
   const scroller = useRef<HTMLDivElement>(null);
   const restoredTop = useRef<number | undefined>(undefined);
   const [width, setWidth] = useState(0);
@@ -244,9 +281,15 @@ export function Repositories({
           gridTemplateColumns: "repeat(" + cols + ", minmax(0,1fr))",
         }}
       >
-        {repos.slice(index * cols, (index + 1) * cols).map((r) => (
-          <Card key={r.id} r={r} {...props} />
-        ))}
+        {repos
+          .slice(index * cols, (index + 1) * cols)
+          .map((r) =>
+            "readOnly" in props ? (
+              <SharedCard key={r.id} r={r} open={props.open} />
+            ) : (
+              <Card key={r.id} r={r} {...props} />
+            ),
+          )}
       </div>
     );
   }

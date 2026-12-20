@@ -26,6 +26,7 @@ import {
   ArrowUpRight,
   Ellipsis,
   Trash2,
+  Share2,
   UserSearch,
   Building2,
   ChevronDown,
@@ -89,6 +90,10 @@ import { FolderModal, Tree, Target, type FolderDialog } from "./folders";
 import { Repositories } from "./repos";
 import { RepositoryScroll } from "@/lib/repository-scroll";
 import dynamic from "next/dynamic";
+import type { ShareSource } from "./share-view";
+const ShareView = dynamic(() =>
+  import("./share-view").then((m) => m.ShareView),
+);
 const RepositoryExport = dynamic(() =>
   import("./repository-export").then((m) => m.RepositoryExport),
 );
@@ -101,6 +106,7 @@ type User = { id: string; login: string; name: string; image?: string | null };
 type Props = { user: User | null; enabled: boolean };
 type Dialog =
   | FolderDialog
+  | { type: "share"; source: ShareSource }
   | { type: "export"; repos: Repo[]; title: string; account: string | null }
   | {
       type:
@@ -948,6 +954,28 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
               <small>{issues ? shownIssues.length : visible.length}</small>
               {!issues && (
                 <div className="actions">
+                  <Button
+                    className="share-trigger"
+                    title="Share view"
+                    aria-label="Share view"
+                    onClick={() =>
+                      show({
+                        type: "share",
+                        source: {
+                          repos: visible,
+                          title,
+                          list: s.list,
+                          layout: s,
+                          root:
+                            folder?.id ??
+                            (profile && view === "all" ? null : undefined),
+                        },
+                      })
+                    }
+                  >
+                    <Share2 />
+                    <span>Share</span>
+                  </Button>
                   <Button onClick={() => show({ type: "organize" })}>
                     <Sparkles className="spark" />
                     Smart organize
@@ -1160,7 +1188,14 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
       <DragOverlay dropAnimation={null}>
         {drag && <div className="drag-label">{drag}</div>}
       </DragOverlay>
-      {dialog?.type === "export" ? (
+      {dialog?.type === "share" ? (
+        <ShareView
+          source={dialog.source}
+          account={user?.id}
+          close={close}
+          connect={() => auth()}
+        />
+      ) : dialog?.type === "export" ? (
         <RepositoryExport
           repos={dialog.repos}
           title={dialog.title}

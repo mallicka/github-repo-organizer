@@ -54,5 +54,25 @@ export class Workspace extends Dexie {
             s.profiles ??= [];
           });
       });
+    this.version(5)
+      .stores({})
+      .upgrade(async (tx) => {
+        // Old snapshots omitted visibility. Re-fetch just repository metadata,
+        // retaining all folder assignments, issue stamps, and cached content.
+        const missing = await tx
+          .table<Repo>("repos")
+          .filter((r) => !r.visibility)
+          .first();
+        if (!missing) return;
+        await tx
+          .table("stamps")
+          .where("key")
+          .startsWith("/user/")
+          .filter((s) => s.key.includes("/repos"))
+          .modify((s) => {
+            delete s.etag;
+          });
+        await tx.table("stamps").delete("synced");
+      });
   }
 }

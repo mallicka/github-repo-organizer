@@ -62,6 +62,22 @@ Choose **Export** in the repository toolbar (the download icon on narrow screens
 
 The default download uses cached data. Each entry links to GitHub’s [README endpoint](https://docs.github.com/en/rest/repos/contents#get-a-repository-readme). For raw content, send the header `Accept: application/vnd.github.raw+json`. Enable **Look up direct raw README links** for exact file names, including nested READMEs. This can use one GitHub request per repository and is subject to rate limits. A missing README has no direct link. Links never include GitHub access tokens. Private content requires the recipient’s own GitHub access.
 
+## Share a repository view
+
+1. Sign in with GitHub. Open a folder, saved profile, pinned list or other repository view and set the search, filters and ordering.
+2. Click **Share** (the share icon on narrow screens). Edit the title, check the public repository count and choose **Create link**. Copy the link or open the preview.
+3. Use **Share → Manage links** from any repository view to find links created by your account, copy them again or revoke them.
+
+Anyone with the URL can open the read-only snapshot without an account. A link can be forwarded. Readers can search, change layout, filter included subfolders and open current public READMEs from GitHub. Each link records the result set and order at creation. Sharing a folder or a saved profile also includes its matching relative subfolder names. The page requests no search indexing.
+
+Only repositories marked public in the local cache are eligible. Sync before publishing if access has changed. The snapshot includes repository metadata, the chosen title and applicable subfolder names. Issue bodies, README contents, account credentials and the rest of the workspace stay out of it. Later edits, visibility changes on GitHub and deleting a local folder do not change the snapshot. Revoke old links to stop new reads. Already opened or saved copies remain with the recipient.
+
+### Share storage
+
+RepoKit stores one gzip-compressed JSON object per link in a [private Vercel Blob store](https://vercel.com/docs/vercel-blob/private-storage). The application reads objects by slug without a CDN cache so revoked links stop working. A prefix scoped to the signed-in workspace supports listing and revocation across devices. Limits are 100 active links per account, 5,000 repositories and 2 MB of uncompressed request data per snapshot. Storage, operations and transfer are subject to [Vercel Blob pricing](https://vercel.com/docs/vercel-blob/usage-and-pricing).
+
+Production uses the private `repokit-shares` store connected to the production environment. Its credential is managed by Vercel with a backup in the encrypted OpenEnv production vault. No extra GitHub permissions are required. Local development without Blob credentials stores shares under the ignored `.repokit-shares/` directory. Those links work only on that server. Never expose Blob credentials to browser code.
+
 ## Storage and sync
 
 Each Better Auth user gets a separate IndexedDB database on the current browser origin. The repository grid and list render all matches below 80 repositories. At 80 or more they render the visible rows plus three extra rows on either side. RepoKit remembers your place in up to 50 recent views while the dashboard is open, including folders, saved profiles, searches and filters. Switching between grid and list keeps the same repository in view. The dashboard reads an indexed issue count. Repository details and the global board load issue bodies as needed. Markdown uses GFM and sanitization. Relative links and images resolve against the repository's default branch. External images can make network requests.

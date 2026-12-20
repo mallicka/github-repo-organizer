@@ -4,6 +4,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getAuth, workspaceId, stateless } from "../lib/auth";
+import {
+  GET as shares,
+  POST as publish,
+  DELETE as revoke,
+} from "../app/api/shares/route";
+import { readShare } from "../lib/share-store";
 import { POST as gateway } from "../app/api/github/route";
 import { POST as login, GET as callback } from "../app/api/auth/[...all]/route";
 
@@ -153,6 +159,97 @@ test("Better Auth callback, session boundaries and token forwarding", async (t) 
     ).status,
     404,
   );
+  const shareRequest = (
+    method: string,
+    body?: object,
+    overrides: Record<string, string> = {},
+  ) =>
+    new Request(origin + "/api/shares", {
+      method,
+      headers: {
+        ...headers,
+        cookie,
+        "x-repokit-workspace": user,
+        ...overrides,
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  assert.equal(
+    (await shares(shareRequest("GET", undefined, { cookie: "" }))).status,
+    401,
+  );
+  assert.equal(
+    (await publish(shareRequest("POST", {}, { origin: "https://other.test" })))
+      .status,
+    403,
+  );
+  assert.equal(
+    (
+      await revoke(
+        shareRequest(
+          "DELETE",
+          { slug: "test" },
+          { "x-repokit-workspace": "other" },
+        ),
+      )
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await publish(
+        shareRequest("POST", { title: "test", repos: [], list: false }),
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await publish(shareRequest("POST", {}, { "content-length": "2500000" })))
+      .status,
+    413,
+  );
+  if (
+    !stateless &&
+    !process.env.BLOB_READ_WRITE_TOKEN &&
+    !process.env.BLOB_STORE_ID
+  ) {
+    const draft = {
+      title: "Sample",
+      list: true,
+      repos: [
+        {
+          id: 1,
+          full_name: "demo/project",
+          path: [],
+          visibility: "public",
+          private: false,
+          description: "Summary",
+          language: "Rust",
+          topics: [],
+          stargazers_count: 2,
+          forks_count: 0,
+          pushed_at: null,
+          default_branch: "main",
+          updated_at: new Date().toISOString(),
+          archived: false,
+          fork: false,
+          has_issues: true,
+          homepage: null,
+        },
+      ],
+    };
+    const created = await publish(shareRequest("POST", draft));
+    assert.equal(created.status, 201);
+    const { link } = await created.json();
+    assert.deepEqual((await readShare(link.slug))?.repos, draft.repos);
+    const directory = await (await shares(shareRequest("GET"))).json();
+    assert.equal(directory.links[0].slug, link.slug);
+    assert.equal(
+      (await revoke(shareRequest("DELETE", { slug: link.slug }))).status,
+      200,
+    );
+    assert.equal(await readShare(link.slug), null);
+  }
   const list = await request(user, { op: "repos" });
   assert.equal(list.status, 200);
   assert.equal((await list.json()).etag, "page-2");

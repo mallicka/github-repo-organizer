@@ -10,3 +10,5 @@ openenv.json
 .openenv.key
 
 .vercel/
+
+.repokit-shares/

@@ -367,6 +367,64 @@ function Readme({ r, db }: { r: Repo; db: Workspace }) {
     </>
   );
 }
+function RepositoryHeader({ r }: { r: Repo }) {
+  const link = safeUrl(r.homepage);
+  return (
+    <>
+      <div className="flex items-center gap-3">
+        <Mark r={r} />
+        <div className="min-w-0">
+          <div className="muted">{r.owner.login}</div>
+          <h2 className="break-all">{r.full_name.split("/")[1]}</h2>
+        </div>
+        <small>{r.private ? "Private" : "Public"}</small>
+      </div>
+      <p className="my-4">{r.description}</p>
+      {link && (
+        <a href={link} className="text-link" target="_blank" rel="noreferrer">
+          <LinkIcon />
+          {r.homepage}
+        </a>
+      )}
+      <div className="flex flex-wrap gap-4 items-center justify-between my-5">
+        <Stats r={r} />
+        <Button asChild>
+          <a
+            target="_blank"
+            rel="noreferrer"
+            href={"https://github.com/" + r.full_name}
+          >
+            Open on GitHub <ArrowUpRight />
+          </a>
+        </Button>
+      </div>
+    </>
+  );
+}
+export function SharedDetails({ r, close }: { r: Repo; close: () => void }) {
+  return (
+    <Modal drawer title="Repository details" close={close}>
+      <div className="pane">
+        <RepositoryHeader r={r} />
+        <div className="tabs">
+          <span className="py-3">README</span>
+          {r.has_issues && (
+            <a
+              className="text-link ml-auto"
+              target="_blank"
+              rel="noreferrer"
+              href={"https://github.com/" + r.full_name + "/issues"}
+            >
+              Issues on GitHub
+              <ArrowUpRight />
+            </a>
+          )}
+        </div>
+        <PublicReadme key={r.full_name} r={r} />
+      </div>
+    </Modal>
+  );
+}
 type DetailProps = {
   db: Workspace;
   r: Repo;
@@ -390,73 +448,27 @@ export function Details({
 } & DetailProps) {
   const [tab, setTab] = useState("README");
   const [closed, setClosed] = useState(false);
-  const link = safeUrl(r.homepage);
+
   const shown = issues.filter((i) => closed === (i.state === "closed"));
   return (
     <Modal drawer title="Repository details" close={close}>
       <div className="pane">
-        <div className="flex items-center gap-3">
-          <Mark r={r} />
-          <div className="min-w-0">
-            <div className="muted">{r.owner.login}</div>
-            <h2 className="break-all">{r.full_name.split("/")[1]}</h2>
-          </div>
-          <small>{r.private ? "Private" : "Public"}</small>
-        </div>
-        <p className="my-4">{r.description}</p>
-        {link && (
-          <a href={link} className="text-link" target="_blank" rel="noreferrer">
-            <LinkIcon />
-            {r.homepage}
-          </a>
-        )}
-        <div className="flex flex-wrap gap-4 items-center justify-between my-5">
-          <Stats r={r} />
-          <Button asChild>
-            <a
-              target="_blank"
-              rel="noreferrer"
-              href={"https://github.com/" + r.full_name}
-            >
-              Open on GitHub <ArrowUpRight />
-            </a>
-          </Button>
-        </div>
+        <RepositoryHeader r={r} />
         <div className="tabs">
-          {publicOnly ? (
-            <>
-              <span className="py-3">README</span>
-              {r.has_issues && (
-                <a
-                  className="text-link ml-auto"
-                  target="_blank"
-                  rel="noreferrer"
-                  href={"https://github.com/" + r.full_name + "/issues"}
-                >
-                  Issues on GitHub <ArrowUpRight />
-                </a>
+          {["README", "Issues"].map((s) => (
+            <button
+              key={s}
+              className={tab === s ? "active" : ""}
+              onClick={() => setTab(s)}
+            >
+              {s}
+              {s === "Issues" && (
+                <small>{issues.filter((i) => i.state === "open").length}</small>
               )}
-            </>
-          ) : (
-            ["README", "Issues"].map((s) => (
-              <button
-                key={s}
-                className={tab === s ? "active" : ""}
-                onClick={() => setTab(s)}
-              >
-                {s}
-                {s === "Issues" && (
-                  <small>
-                    {issues.filter((i) => i.state === "open").length}
-                  </small>
-                )}
-              </button>
-            ))
-          )}
+            </button>
+          ))}
         </div>
-        {publicOnly ? (
-          <PublicReadme key={r.full_name} r={r} />
-        ) : tab === "README" ? (
+        {tab === "README" ? (
           <Readme db={db} r={r} />
         ) : (
           <>
