@@ -56,6 +56,12 @@ Opening a saved profile shows its local copy and refreshes it if at least an hou
 - Press **C** to create an issue, **Cmd/Ctrl-K** or **/** to search, and **?** to see shortcuts.
 - **Settings → Export settings** downloads versioned JSON containing the folder hierarchy, repository IDs, pins and display preferences. Import validates the structure and asks before replacing the current organization. Use a backup when moving browsers. A settings backup excludes auth and cached content.
 
+## Export a repository view
+
+Choose **Export** in the repository toolbar (the download icon on narrow screens). Choose JSON for an agent, CSV for a spreadsheet or Markdown for a readable directory. Exports include all matching repositories in the current order, including nested folders and results outside the viewport. Search, filters, account scope and saved profiles are respected. The **Include private or internal repositories** option appears when relevant. Clear it before sharing publicly. Metadata in a downloaded file is readable by anyone who has it.
+
+The default download uses cached data. Each entry links to GitHub’s [README endpoint](https://docs.github.com/en/rest/repos/contents#get-a-repository-readme). For raw content, send the header `Accept: application/vnd.github.raw+json`. Enable **Look up direct raw README links** for exact file names, including nested READMEs. This can use one GitHub request per repository and is subject to rate limits. A missing README has no direct link. Links never include GitHub access tokens. Private content requires the recipient’s own GitHub access.
+
 ## Storage and sync
 
 Each Better Auth user gets a separate IndexedDB database on the current browser origin. The repository grid and list render all matches below 80 repositories. At 80 or more they render the visible rows plus three extra rows on either side. RepoKit remembers your place in up to 50 recent views while the dashboard is open, including folders, saved profiles, searches and filters. Switching between grid and list keeps the same repository in view. The dashboard reads an indexed issue count. Repository details and the global board load issue bodies as needed. Markdown uses GFM and sanitization. Relative links and images resolve against the repository's default branch. External images can make network requests.

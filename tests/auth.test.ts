@@ -53,6 +53,12 @@ test("Better Auth callback, session boundaries and token forwarding", async (t) 
           { email: profile.email, primary: true, verified: true },
         ]);
       calls.push(req);
+      if (path === "/repos/demo/project/readme")
+        return Response.json({
+          path: "docs/README.md",
+          download_url: "https://example.org/?token=private",
+          content: "private",
+        });
       if (path === "/user/installations")
         return Response.json(
           {
@@ -189,6 +195,12 @@ test("Better Auth callback, session boundaries and token forwarding", async (t) 
     "https://api.github.com/user/installations/31/repositories?per_page=100&page=2",
   );
   assert.equal(calls[3].method, "GET");
+  const metadata = await request(user, {
+    op: "readmePath",
+    repo: "demo/project",
+  });
+  assert.deepEqual(await metadata.json(), { data: "docs/README.md" });
+  assert.equal(calls[4].headers.get("accept"), "application/vnd.github+json");
   assert.equal(
     (await request(user, { op: "installationRepos", installation: "../other" }))
       .status,

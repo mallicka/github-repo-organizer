@@ -7,6 +7,7 @@ export interface Repo {
   homepage: string | null;
   language: string | null;
   private: boolean;
+  visibility?: "public" | "private" | "internal";
   fork: boolean;
   archived: boolean;
   has_issues: boolean;

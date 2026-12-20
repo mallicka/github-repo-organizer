@@ -1664,3 +1664,54 @@ label .field {
     gap: 5px;
   }
 }
+.form .export-format,
+.form .export-option {
+  display: flex;
+  gap: 12px;
+  cursor: pointer;
+  line-height: 1.5;
+}
+.export-form input {
+  accent-color: var(--accent);
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+}
+.export-format {
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--border-hi);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.export-format .muted,
+.export-option .muted {
+  font-size: 12px;
+}
+.export-format svg {
+  color: var(--muted);
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.export-format input {
+  margin-left: auto;
+}
+.export-format:hover {
+  background: var(--hover);
+}
+.export-format:has(:checked) {
+  background: var(--active);
+  border-color: var(--accent);
+}
+.export-format:has(:checked) svg {
+  color: var(--accent);
+}
+.export-option input {
+  margin-top: 3px;
+}
+@media (max-width: 1090px) {
+  .export-label {
+    display: none;
+  }
+}

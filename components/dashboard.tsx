@@ -89,6 +89,9 @@ import { FolderModal, Tree, Target, type FolderDialog } from "./folders";
 import { Repositories } from "./repos";
 import { RepositoryScroll } from "@/lib/repository-scroll";
 import dynamic from "next/dynamic";
+const RepositoryExport = dynamic(() =>
+  import("./repository-export").then((m) => m.RepositoryExport),
+);
 const IssueView = dynamic(() => import("./issues").then((m) => m.IssueView));
 const Details = dynamic(() => import("./issues").then((m) => m.Details));
 const Discussion = dynamic(() => import("./issues").then((m) => m.Discussion));
@@ -98,6 +101,7 @@ type User = { id: string; login: string; name: string; image?: string | null };
 type Props = { user: User | null; enabled: boolean };
 type Dialog =
   | FolderDialog
+  | { type: "export"; repos: Repo[]; title: string; account: string | null }
   | {
       type:
         | "profiles"
@@ -1010,6 +1014,27 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
                   )}
                 </Menu>
               )}
+              {!issues && (
+                <Button
+                  title="Export repositories"
+                  aria-label="Export repositories"
+                  disabled={!visible.length}
+                  onClick={() =>
+                    show({
+                      type: "export",
+                      repos: visible,
+                      title:
+                        profile && view !== "all"
+                          ? profile.login + " / " + title
+                          : title,
+                      account: profile || !user ? null : db.account,
+                    })
+                  }
+                >
+                  <Download />
+                  <span className="export-label">Export</span>
+                </Button>
+              )}
               <div className="switch">
                 {(issues ? [Columns3, List] : [LayoutGrid, List]).map(
                   (Glyph, n) => (
@@ -1135,7 +1160,14 @@ function App({ db, user, enabled }: Props & { db: Workspace }) {
       <DragOverlay dropAnimation={null}>
         {drag && <div className="drag-label">{drag}</div>}
       </DragOverlay>
-      {dialog?.type === "profiles" ? (
+      {dialog?.type === "export" ? (
+        <RepositoryExport
+          repos={dialog.repos}
+          title={dialog.title}
+          account={dialog.account}
+          close={close}
+        />
+      ) : dialog?.type === "profiles" ? (
         <ProfileSearch
           db={db}
           profiles={settings.profiles}

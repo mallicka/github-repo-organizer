@@ -31,6 +31,7 @@ export const operations = z.discriminatedUnion("op", [
     since: z.iso.datetime().optional(),
   }),
   base.extend({ op: z.literal("readme") }),
+  base.extend({ op: z.literal("readmePath") }),
   base.extend({ op: z.literal("comments"), number, ...pagination }),
   base.extend({
     op: z.literal("create"),
@@ -60,6 +61,7 @@ export function endpoint(input: Operation) {
       return "/user/installations?" + page;
     case "installationRepos":
       return "/user/installations/" + q.installation + "/repositories?" + page;
+    case "readmePath":
     case "readme":
       return root + "/readme";
     case "issues":

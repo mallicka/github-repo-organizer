@@ -86,7 +86,8 @@ async function forward(
     return failure("GitHub is unreachable. Try syncing again.", 502);
   if (response.status === 304) return new Response(null, { status: 304 });
   if (!response.ok) {
-    if (readme && response.status === 404) return Response.json({ data: null });
+    if ((readme || query.op === "readmePath") && response.status === 404)
+      return Response.json({ data: null });
     const message =
       response.headers.get("x-ratelimit-remaining") === "0"
         ? "Rate limit reached. Try again later."
@@ -94,7 +95,11 @@ async function forward(
     return failure(message || "GitHub request failed.", response.status);
   }
   let data = readme ? await response.text() : await response.json();
-  if (query.op === "installations") {
+  if (query.op === "readmePath") {
+    if (typeof data?.path !== "string")
+      return failure("Invalid README metadata.", 502);
+    data = data.path;
+  } else if (query.op === "installations") {
     const parsed = directory.safeParse(data);
     if (!parsed.success)
       return failure("Invalid installation directory from GitHub.", 502);
